@@ -83,7 +83,12 @@ close_window() {
     within 2 no_proxy || fail "$1: queda un proxy vivo"
 }
 
-blood build venule.main -o "$tmp/venule" >"$tmp/out" 2>&1 || fail "no compila"
+# VENULE_BIN: prueba ese programa, por ejemplo el que deja tools/package.sh, en vez de compilarlo.
+if [ -n "${VENULE_BIN:-}" ]; then
+    cp "$VENULE_BIN" "$tmp/venule" || fail "no existe $VENULE_BIN"
+else
+    blood build venule.main -o "$tmp/venule" >"$tmp/out" 2>&1 || fail "no compila"
+fi
 
 if [ -z "${DISPLAY:-}" ]; then
     exec 3<>"$tmp/display"

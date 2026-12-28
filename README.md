@@ -48,18 +48,23 @@ Memory is PSS and leaves out video memory. Venule is read-only for now, while He
 
 You need a 64-bit PC with AVX2 (Intel from 2013 on, or AMD Ryzen), a graphics card with Vulkan, and `kubectl`.
 
-From this folder, without `sudo`:
+**Compiled:** download `venule-VERSION-linux-x86_64.tar.gz` from [Releases](https://github.com/ojwow/venule/releases). It needs glibc 2.38 or newer: Ubuntu 24.04, Debian 13, Fedora 39, or a current rolling distribution. In the folder of the download, without `sudo`:
 
 ```sh
-./install.sh --check
+tar xzf venule-*-linux-x86_64.tar.gz
+cd venule-*-linux-x86_64
 ./install.sh
 ```
 
-The first command says which packages are missing and gives you the exact command to install them. The second downloads the rest (about 140 MB), compiles, and leaves Venule in the applications menu and in `~/.local/bin/venule`.
+**From the source code:** the same `./install.sh`, in this folder. It downloads what it needs (about 140 MB) and compiles.
+
+Either way, if a package is missing it gives you the exact command to install it, and Venule ends up in the applications menu and in `~/.local/bin/venule`. `./install.sh --check` only checks.
+
+Linux only for now. Blood's support for Windows is still experimental.
 
 ## Try it with an invented cluster
 
-It touches no real cluster. It needs Python 3. From this folder:
+It touches no real cluster. It needs Python 3 and the source code. From this folder:
 
 ```sh
 PATH="$PWD/tools/fake:$PATH" ~/.local/bin/venule
@@ -116,14 +121,12 @@ Only `http` and `https` addresses are opened.
 ## Limits
 
 - One cluster at a time.
-- The map knows Ingress, not Gateway API yet.
+- Angio does not know OpenShift Routes yet.
 - Tested with invented clusters, a real Kubernetes without nodes, and briefly a kind cluster. OLM has only been tried with invented data.
 
 ## Roadmap
 
-- Gateway API in the map and in **Open panel**
-- Healthy pod vs broken pod: what is different between them
-- Network path from an address to the pod, and where it breaks
+- Gateway API in **Open panel**, and OpenShift Routes in Angio
 - Services, Ingress, storage, nodes and permissions sections
 - Scale, restart, edit YAML and terminal, always showing the change first, with a read-only lock
 
@@ -133,7 +136,7 @@ Only `http` and `https` addresses are opened.
 ./install.sh --uninstall
 ```
 
-The history stays in `~/.local/state/venule`, and what was downloaded to compile stays in `~/.blood`, `~/.cache/blood` and `~/.local/wgpu-native`. Delete them if nothing else uses them.
+The history stays in `~/.local/state/venule`, and what was downloaded to compile, if you did, stays in `~/.blood`, `~/.cache/blood` and `~/.local/wgpu-native`. Delete them if nothing else uses them.
 
 ## Development
 

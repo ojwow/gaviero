@@ -216,3 +216,14 @@ Con 500 cargas y 3.000 pods inventados, mide cuánto tardan los primeros datos, 
 - No hay Routes de OpenShift todavía.
 - En el mapa, un HTTPRoute sale como un Ingress (`Inlet.on_map`).
 - Los casos del clúster de mentira están en `tools/fake_network.py`.
+
+## 9. Publicar una versión
+
+```sh
+tools/package.sh 0.1.0
+VENULE_BIN=RUTA/bin/venule tools/test_app.sh
+```
+
+El primero deja en `build/` el archivo para Linux y su SHA-256. Lleva el programa ya compilado, con wgpu-native dentro, y el mismo `install.sh`: si encuentra `bin/venule` a su lado, lo instala sin descargar ni compilar. El segundo prueba el programa del paquete, una vez descomprimido.
+
+La glibc mínima es la del sistema donde se compila; el script dice cuál ha salido. Con Ubuntu 24.04 es la 2.38.

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Installs Venule for your user, from this folder:
 #   ./install.sh              checks, downloads what is missing (Blood and wgpu-native), compiles and installs
+#                             (the release archive brings Venule compiled: nothing is downloaded)
 #   ./install.sh --check      only checks
 #   ./install.sh --uninstall  removes Venule and any leftovers; keeps Blood and wgpu-native
 # It never uses sudo or installs system packages: it says which ones are missing and how to get them.
@@ -14,6 +15,8 @@ WGPU_URL=https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.0.0/wgpu-
 WGPU_SHA256=cf614af80f23c6364a13f6569e7ae4ca7367ebf6062e3d3d6e80e205264636b4
 
 source_dir=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+# Solo está en lo que se descarga de las versiones publicadas (tools/package.sh): el programa ya compilado.
+ready_made=$source_dir/bin/venule
 blood_dir=$HOME/.blood/toolchains/v$BLOOD_VERSION
 wgpu_dir=$HOME/.local/wgpu-native
 bin=$HOME/.local/bin/venule
@@ -110,6 +113,14 @@ has_dejavu() {
 
 # Lo que hace falta y no está, una clave por línea. Las claves son las de `package_for`.
 missing_items() {
+    if [ -e "$ready_made" ]; then
+        # Ya compilado: solo lo que hace falta para abrirlo.
+        has_vulkan_loader || echo vulkan
+        has_vulkan_driver || echo driver
+        has_dejavu || echo dejavu
+        command -v setpriv >/dev/null || echo setpriv
+        return
+    fi
     find_clang >/dev/null || echo clang
     has_vulkan_loader || echo vulkan
     has_vulkan_driver || echo driver
@@ -286,6 +297,17 @@ check_packages() {
     return 1
 }
 
+# Lo que el programa ya compilado no encuentra en este sistema.
+check_libraries() {
+    local out lost
+    out=$(LC_ALL=C ldd "$ready_made" 2>&1) || true
+    if [[ $out == *"version \`GLIBC_"*"not found"* ]]; then
+        die "this system is too old for the compiled Venule (it needs glibc 2.38: Ubuntu 24.04, Debian 13, Fedora 39 or newer). Build it from the source code instead: https://github.com/ojwow/venule"
+    fi
+    lost=$(awk '/=> not found/ { print $1 }' <<<"$out" | sort -u | xargs)
+    [ -z "$lost" ] || die "these libraries are missing: $lost. Install them with the package manager of your distribution and run ./install.sh again"
+}
+
 check_kubectl() {
     local found
     if ! found=$(command -v kubectl); then
@@ -310,6 +332,15 @@ exists() { [ -e "$1" ] || [ -L "$1" ]; }
 # Nada de lo que ya hubiera se sobrescribe.
 check_existing() {
     local file
+    [ -e "$ready_made" ] || check_tools
+    for file in "${files[@]}"; do
+        if exists "$file" && ! installed "$file"; then
+            die "$file exists and this installer did not put it there. Leaving it alone: move it elsewhere and run ./install.sh again"
+        fi
+    done
+}
+
+check_tools() {
     if blood_ready; then
         say "Blood $BLOOD_VERSION: already there."
     elif exists "$blood_dir"; then
@@ -327,11 +358,6 @@ check_existing() {
     if exists "$compiler" && ! grep -q '^# Clang para Blood + ui en Linux' "$compiler"; then
         die "$compiler exists and is not from Venule. Leaving it alone: move it elsewhere and run ./install.sh again"
     fi
-    for file in "${files[@]}"; do
-        if exists "$file" && ! installed "$file"; then
-            die "$file exists and this installer did not put it there. Leaving it alone: move it elsewhere and run ./install.sh again"
-        fi
-    done
 }
 
 installed() { grep -qxF -- "$1" "$manifest" 2>/dev/null; }
@@ -415,11 +441,26 @@ refresh_menu() {
     done
 }
 
+# compile_venule CÓDIGO DESTINO
+compile_venule() {
+    local code=$1 built=$2
+    say "Compiling Venule (the first time it downloads its libraries and takes about a minute)..."
+    (
+        # Aquí dentro `set -e` no actúa: de ahí los &&.
+        export BLOOD_CC="$wgpu_dir/bin/wgpu-cc"
+        cd "$code" && "$blood_dir/blood" pkg fetch && "$blood_dir/blood" build --release venule.main -o "$built/venule"
+    ) >"$built/log" 2>&1 || {
+        cat "$built/log" >&2
+        die "Venule does not compile."
+    }
+}
+
 install_venule() {
     local built text name code=$source_dir left=()
     new_stage "$HOME/.local/share/venule"
     built=$stage
     for name in "$source_dir"/*.blood; do
+        [ -e "$name" ] || continue
         name=${name##*/}
         [[ " ${root_sources[*]} " == *" $name "* ]] || left+=("$name")
     done
@@ -431,15 +472,7 @@ install_venule() {
         for name in "${root_sources[@]}" "${code_dirs[@]}" package.lock assets; do cp -R -- "$source_dir/$name" "$code"; done
         [ ! -d "$source_dir/.blood" ] || cp -R -- "$source_dir/.blood" "$code"
     fi
-    say "Compiling Venule (the first time it downloads its libraries and takes about a minute)..."
-    (
-        # Aquí dentro `set -e` no actúa: de ahí los &&.
-        export BLOOD_CC="$wgpu_dir/bin/wgpu-cc"
-        cd "$code" && "$blood_dir/blood" pkg fetch && "$blood_dir/blood" build --release venule.main -o "$built/venule"
-    ) >"$built/log" 2>&1 || {
-        cat "$built/log" >&2
-        die "Venule does not compile."
-    }
+    if [ -e "$ready_made" ]; then cp -- "$ready_made" "$built/venule"; else compile_venule "$code" "$built"; fi
     text=$(<"$source_dir/desktop/venule.desktop.in")
     printf '%s\n' "${text//@BIN@/"$bin"}" >"$built/venule.desktop"
     printf '%s\n' "${files[@]}" >"$built/instalado"
@@ -487,7 +520,8 @@ uninstall() {
     [ -n "$removed" ] || [ -e "$manifest" ] || die "Venule is not installed with this installer."
     rm -f -- "$manifest" "$compiler_sum"
     rmdir "$fonts" "$(dirname "$manifest")" 2>/dev/null || true
-    say "Venule is uninstalled. Blood (~/.blood) and wgpu-native (~/.local/wgpu-native) are still there."
+    say "Venule is uninstalled."
+    if blood_ready || wgpu_ready; then say "Blood (~/.blood) and wgpu-native (~/.local/wgpu-native) are still there."; fi
     [ -z "$kept" ] || say "$compiler is still there too: not removed because it has changed since it was installed."
 }
 
@@ -495,7 +529,7 @@ main() {
     local mode=${1:-install}
     case "$mode" in
         install | --check | --uninstall) ;;
-        *) sed -n '2,6s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; [ "$mode" = --help ] || [ "$mode" = -h ]; return ;;
+        *) sed -n '2,7s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; [ "$mode" = --help ] || [ "$mode" = -h ]; return ;;
     esac
     [ "$(id -u)" != 0 ] || die "run it as your user, without sudo."
     trap cleanup EXIT
@@ -504,12 +538,15 @@ main() {
     check_machine
     check_kubectl
     check_packages || exit 1
+    [ ! -e "$ready_made" ] || check_libraries
     check_existing
     [ "$mode" = install ] || return 0
 
-    install_blood
-    install_wgpu
-    install_compiler
+    if [ ! -e "$ready_made" ]; then
+        install_blood
+        install_wgpu
+        install_compiler
+    fi
     install_venule
     say "Venule is installed. Open it from the applications menu or with: venule"
     case ":$PATH:" in

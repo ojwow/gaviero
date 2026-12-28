@@ -50,14 +50,19 @@ La memoria es PSS, sin la de la gráfica. Venule por ahora solo lee, y Headlamp 
 
 Hace falta un PC de 64 bits con AVX2 (Intel de 2013 en adelante o AMD Ryzen), una tarjeta gráfica con Vulkan y `kubectl`.
 
-Desde esta carpeta, sin `sudo`:
+**Ya compilada:** descarga `venule-VERSIÓN-linux-x86_64.tar.gz` de [Releases](https://github.com/ojwow/venule/releases). Necesita glibc 2.38 o más nueva: Ubuntu 24.04, Debian 13, Fedora 39 o una distribución de actualización continua al día. En la carpeta de la descarga, sin `sudo`:
 
 ```sh
-./install.sh --check
+tar xzf venule-*-linux-x86_64.tar.gz
+cd venule-*-linux-x86_64
 ./install.sh
 ```
 
-La primera orden dice qué paquetes faltan y te da la orden exacta para instalarlos. La segunda descarga lo demás (unos 140 MB), compila y deja Venule en el menú de aplicaciones y en `~/.local/bin/venule`.
+**Desde el código:** el mismo `./install.sh`, en esta carpeta. Descarga lo que le hace falta (unos 140 MB) y compila.
+
+De las dos formas, si falta algún paquete te da la orden exacta para instalarlo, y Venule queda en el menú de aplicaciones y en `~/.local/bin/venule`. `./install.sh --check` solo comprueba.
+
+Por ahora, solo para Linux. En Windows, Blood todavía es experimental.
 
 ## Probarlo con un clúster inventado
 
@@ -145,7 +150,7 @@ Venule sigue enseñando los últimos datos que llegaron, con su hora.
 ## Límites
 
 - El mapa y las versiones son de Deployments, StatefulSets y DaemonSets.
-- El mapa conoce Ingress, pero todavía no Gateway API.
+- Angio todavía no conoce las Routes de OpenShift.
 - Se ha probado con clústeres inventados, con un Kubernetes de verdad sin nodos y, poco rato, con uno de kind. OLM solo se ha probado con datos inventados.
 - Un clúster a la vez.
 - Un deploy que acabas de escalar hacia arriba sale roto unos segundos, hasta que arrancan sus pods nuevos.
@@ -153,9 +158,7 @@ Venule sigue enseñando los últimos datos que llegaron, con su hora.
 
 ## Lo que viene
 
-- Gateway API en el mapa y en **Abrir panel**
-- Pod sano frente a pod roto: en qué se diferencian
-- El camino de red desde una dirección hasta el pod, y dónde se corta
+- Gateway API en **Abrir panel**, y Routes de OpenShift en Angio
 - Secciones de Services, Ingress, almacenamiento, nodos y permisos
 - Escalar, reiniciar, editar YAML y terminal, siempre enseñando antes el cambio, con un candado de solo lectura
 
