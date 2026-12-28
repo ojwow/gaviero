@@ -123,6 +123,8 @@ pod=$ns/pods/$(curl --unix-socket "$socket" -s "http://localhost$ns/pods?labelSe
 : >"$log"
 allowed=("/apis/apps/v1/deployments?limit=500" "$ns/pods?labelSelector=app%3Dweb" "/api/v1/pods?limit=100" /api/v1/nodes
     /apis/metrics.k8s.io/v1beta1/nodes "$ns/services" "$ns/events" /api/v1/events /apis/networking.k8s.io/v1/namespaces/tienda/ingresses
+    /apis/networking.k8s.io/v1/ingresses /apis/gateway.networking.k8s.io/v1/httproutes /apis/gateway.networking.k8s.io/v1/namespaces/plataforma/gateways
+    "/apis/discovery.k8s.io/v1/namespaces/tienda/endpointslices?labelSelector=kubernetes.io%2Fservice-name%3Dpagos"
     "$pod/log?container=app&timestamps=true&previous=true"
     /apis/apiextensions.k8s.io/v1/customresourcedefinitions
     /apis/operators.coreos.com/v1alpha1/clusterserviceversions /apis/operators.coreos.com/v1alpha1/namespaces/datos/clusterserviceversions
@@ -133,7 +135,7 @@ done
 for path in "${allowed[@]}" /apis/apps/v1/namespaces/tienda/deployments; do
     [ "$(code "http://localhost$path")" = 200 ] || fail "el proxy no deja pasar $path"
 done
-[ "$(wc -l <"$log")" = 31 ] || fail "no han llegado todas las peticiones"
+[ "$(wc -l <"$log")" = 35 ] || fail "no han llegado todas las peticiones"
 
 # Nada de esto llega al clúster. kubectl contesta 403, o 301 si la ruta no es la canónica; la
 # canónica se vuelve a comprobar.
@@ -150,7 +152,7 @@ for path in / /api /apis /version /metrics /static/ /api/v1/secrets /api/v1/serv
     /api/v1/nodes/nodo-1 /api/v1/nodes/nodo-1/proxy/ /api/v1/namespaces/tienda/nodes /api/v1/pods/x /api/v1/podsecrets \
     /apis/batch/v1/namespaces/tienda/jobs/x /apis/batch/v1beta1/cronjobs /apis/autoscaling/v1/horizontalpodautoscalers \
     /apis/metrics.k8s.io/v1beta1/pods $prefix/api/v1/nodes /apis/metricsxk8s/v1beta1/nodes \
-    /apis/networking.k8s.io/v1/ingresses /apis/apps/v1/namespaces/tienda/x/deployments \
+    /apis/networking.k8s.io/v1/ingressclasses /apis/networking.k8s.io/v1/networkpolicies /apis/apps/v1/namespaces/tienda/x/deployments \
     /apis/kafka.strimzi.io/v1beta2/namespaces/datos/kafkas/pedidos /apis/kafka.strimzi.io/v1beta2/namespaces/datos/kafkas/pedidos/status \
     /apis/kafka.strimzi.io/v1beta2 /apis/kafka.strimzi.io /apis/kafka.strimzi.io/v1beta2/secrets /apis/x.io/v1/namespaces/tienda/secrets \
     /apis/rbac.authorization.k8s.io/v1/roles /apis/certificates.k8s.io/v1/certificatesigningrequests /apis/events.k8s.io/v1/events \

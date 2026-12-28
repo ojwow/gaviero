@@ -1,0 +1,135 @@
+/// Lo que hay detrás de una entrada: su Service, las direcciones que da el clúster para él y sus pods.
+namespace venule
+
+/// Un puerto de un Service.
+struct Door {
+    name: str = "",
+    port: u32,
+    /// Número o nombre del puerto del contenedor.
+    target: str,
+}
+
+/// Lo que se sabe de un destino. Lo que no se ha podido leer está en `unread`, y entonces no se concluye nada de ello.
+struct Backing {
+    backend: InletBackend,
+    /// `.None` si no existe, salvo que no se haya podido leer.
+    service: Option<Service> = .None,
+    /// De sus EndpointSlice: las direcciones listas, las que no y si alguno trae puertos.
+    ready: u64 = 0,
+    unready: u64 = 0,
+    slices: Vec<str> = Vec.new(),
+    has_ports: bool = false,
+    pods: Vec<PodDetail> = Vec.new(),
+    unread: Vec<(ListKind, KubeError)> = Vec.new(),
+}
+
+fn Backing.blind(b: Backing, list: ListKind) -> Option<KubeError> {
+    for x in b.unread { if x.0 == list { return .Some(x.1.clone()) } }
+    .None
+}
+
+/// Lee todos los destinos. Falla solo si ha caducado la sesión: lo demás se queda sin saber, y se dice.
+fn fetch_backings(backends: Vec<InletBackend>) -> Vec<Backing> needs { http.Client, std.tasks.Tasks } fails { KubeError } {
+    let out: Vec<Backing> = Vec.new()
+    for b in backends { out.push(fetch_backing(b)?) }
+    out
+}
+
+fn fetch_backing(b: InletBackend) -> Backing needs { http.Client, std.tasks.Tasks } fails { KubeError } {
+    let out = Backing { backend: b.clone() }
+    if b.kind != "Service" { return out }
+    let ns = b.r#namespace
+    let (services, slices) = all {
+        unless_login(try fetch_service(ns, b.name))?,
+        unless_login(try fetch_slices(ns, b.name))?,
+    }
+    match move services {
+        .Ok(found) => for s in found { if s.name == b.name { out.service = .Some(s.clone()) } },
+        .Err(e) => out.unread.push((.Services, e)),
+    }
+    match move slices {
+        .Ok(found) => out.count(found),
+        .Err(e) => out.unread.push((.Slices, e)),
+    }
+    let .Some(service) = out.service.clone() else { return out }
+    if service.selector.len() == 0 { return out }
+    let pods = unless_login(try fetch_own_pods(ns, selector_of_labels(service.selector)))?
+    match move pods {
+        .Ok(found) => out.pods = [p.clone() for p in found if p.class() != .Finished],
+        .Err(e) => out.unread.push((.Pods, e)),
+    }
+    out
+}
+
+fn fetch_service(ns: str, name: str) -> Vec<Service> needs { http.Client } fails { KubeError } {
+    rows_of(fetch_pages_of(.Services, ns, "&fieldSelector=${encoded("metadata.name=$name")}", REQUEST_MS)?) { body => try parse_services(body) }?
+}
+
+fn fetch_slices(ns: str, service: str) -> Vec<Slice> needs { http.Client } fails { KubeError } {
+    rows_of(fetch_pages_of(.Slices, ns, "&labelSelector=${encoded("kubernetes.io/service-name=$service")}", REQUEST_MS)?) { body => try parse_slices(body) }?
+}
+
+/// Un EndpointSlice: a quién lleva cada dirección (o ella misma, si no es de un pod) y si está lista.
+struct Slice {
+    name: str,
+    ends: Vec<(str, bool)>,
+    has_ports: bool,
+}
+
+/// Un pod con dos direcciones, una de IPv4 y otra de IPv6, sale en dos EndpointSlice y es uno solo.
+fn Backing.count(mut b: Backing, slices: Vec<Slice>) {
+    let seen: Vec<str> = Vec.new()
+    for s in slices {
+        b.slices.push(s.name.clone())
+        if s.has_ports && s.ends.len() > 0 { b.has_ports = true }
+        for e in s.ends {
+            if seen.contains(e.0) { continue }
+            seen.push(e.0.clone())
+            if e.1 { b.ready += 1 } else { b.unready += 1 }
+        }
+    }
+}
+
+fn parse_slices(json: str) -> Vec<Slice> fails { ParseError } {
+    let body: ApiList<ApiSlice> = decode_list<ApiSlice>(json)?
+    let out: Vec<Slice> = Vec.new()
+    for s in body.items.all {
+        let ends: Vec<(str, bool)> = Vec.new()
+        for e in s.endpoints ?? Vec.new() {
+            let to = e.targetRef ?? ApiObject {}
+            let addresses: Vec<str> = e.addresses ?? Vec.new()
+            let state = e.conditions ?? ApiEndState {}
+            let who = if to.name is .Some(name) { name.clone() } else if addresses.len() > 0 { addresses[0].clone() } else { continue }
+            // Sin decirlo, lo está.
+            ends.push((who, state.ready ?? true))
+        }
+        let meta = s.metadata ?? ApiMeta {}
+        let ports: Vec<ApiSlicePort> = s.ports ?? Vec.new()
+        out.push(Slice { name: meta.name ?? "", ends, has_ports: ports.any { p => p.port.is_some() } })
+    }
+    out
+}
+
+@derive(std.Json)
+struct ApiSlice {
+    metadata: Option<ApiMeta> = .None,
+    endpoints: Option<Vec<ApiEnd>> = .None,
+    ports: Option<Vec<ApiSlicePort>> = .None,
+}
+
+@derive(std.Json)
+struct ApiEnd {
+    addresses: Option<Vec<str>> = .None,
+    conditions: Option<ApiEndState> = .None,
+    targetRef: Option<ApiObject> = .None,
+}
+
+@derive(std.Json)
+struct ApiEndState {
+    ready: Option<bool> = .None,
+}
+
+@derive(std.Json)
+struct ApiSlicePort {
+    port: Option<u32> = .None,
+}

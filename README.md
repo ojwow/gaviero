@@ -2,13 +2,21 @@
 
 [Español](README.es.md)
 
-A Linux desktop app to look at your Kubernetes cluster. It opens on **Heartbeat**: how many replicas each workload has had ready, with the broken ones first. Click a workload to see its map (Ingress, Services and pods joined by lines), its heartbeat, its logs and its versions. Click a pod to see why it fails and its events.
+A Linux desktop app to look at your Kubernetes cluster. It opens on **Heartbeat**: how many replicas each workload has had ready, with the broken ones first. Click a workload to see its map (Ingress, Services and pods joined by lines), its heartbeat, its logs and its versions. Click a pod to see why it fails and its events, and open **Differential** to compare it with a healthy one.
 
 ![Heartbeat with an invented cluster](docs/heartbeat.png)
 
 This version is read-only: it changes nothing in the cluster. It is written in [Blood](https://github.com/anomalyco/blood), a language in pre-alpha, so expect rough edges. The interface is in English and Spanish, following your system language.
 
 ![The map of a workload](docs/mapa.png)
+
+**Differential** compares a broken pod with a ready one of the same workload: what is asked of each, field by field, and how they are. Above the table it says what the cluster proves about the failure, with the evidence below each sentence. What only coincides is marked as a hint, never as the cause. Values that look like secrets are not shown.
+
+![Differential: the new version has half the memory](docs/differential.png)
+
+**Angio** follows an address, such as `shop.com/checkout`, from its Ingress or HTTPRoute (Gateway API) to the pods, and marks where it is cut: a selector that matches nothing, a port the Service does not have, a route its Gateway does not accept, no ready pods. It reads the configuration and sends no request, so it does not check DNS, certificates or NetworkPolicies.
+
+![Angio: the Service selector has one letter missing](docs/angio.png)
 
 ![Events](docs/eventos.png)
 

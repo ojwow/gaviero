@@ -1,0 +1,216 @@
+/// La pestaña Diferencial de la carga abierta: qué dos pods se comparan, qué se pide y qué cambia cada mensaje. Se dibuja en
+/// `view_differential.blood`.
+namespace venule
+
+/// Los dos lados: el que está bien y el que no.
+@derive(Copy, Eq)
+enum DiffSide { Good, Bad }
+
+/// Se guarda en `State.detail`.
+struct DifferentialTab {
+    /// Los pods que se comparan. Sin `good` no hay ninguno listo, y sin `bad`, ninguno que mirar.
+    good: str = "",
+    bad: str = "",
+    /// Los ha elegido el usuario: se quedan aunque dejen de estar como estaban.
+    good_picked: bool = false,
+    bad_picked: bool = false,
+    /// Sin él y sin `error`, se está leyendo.
+    contrast: Option<Contrast> = .None,
+    findings: Vec<Finding> = Vec.new(),
+    error: Option<KubeError> = .None,
+    pending: bool = false,
+    /// El roto ya no estaba al ir a leerlo: hasta que no haya un mapa posterior a este no se elige otro.
+    vanished_at: i64 = 0,
+    /// Se ven también los campos iguales.
+    equal: bool = false,
+    scroll: f32 = 0.0,
+    /// El desplegable abierto, y cuánto ha subido.
+    menu: Option<DiffSide> = .None,
+    menu_scroll: f32 = 0.0,
+}
+
+@derive(Eq)
+enum DiffMsg {
+    /// Abre el desplegable de un lado o cierra el que haya.
+    Menu(Option<DiffSide>),
+    /// El teclado pasa a esta opción suya, que sube lo indicado.
+    MenuAt(DiffSide, str, f32),
+    ScrollMenu(f32),
+    Pick(DiffSide, str),
+    Equal(bool),
+    Scroll(f32),
+    /// Viene del panel de un pod, para comparar ese.
+    Of(str, Hand),
+}
+
+fn update_differential(mut s: State, move msg: DiffMsg, jobs: std.sync.Channel<Job>) {
+    match move msg {
+        .Menu(side) => {
+            s.detail.differential.menu = side
+            // El elegido se ve al abrir, con unos cuantos por encima.
+            if side is .Some(x) { s.detail.differential.menu_scroll = std.f32.max(diff_chosen(s, x).to_f32() - 5.0, 0.0) * OPTION_H }
+        },
+        .MenuAt(side, _, y) => {
+            s.detail.differential.menu = .Some(side)
+            s.detail.differential.menu_scroll = y
+        },
+        .ScrollMenu(y) => s.detail.differential.menu_scroll = y,
+        .Pick(side, pod) => {
+            s.detail.differential.menu = .None
+            pick_pod(mut s, side, pod)
+            ask_differential(mut s, jobs)
+        },
+        .Equal(on) => s.detail.differential.equal = on,
+        .Scroll(y) => s.detail.differential.scroll = y,
+        .Of(pod, _) => {
+            pick_pod(mut s, .Bad, pod)
+            show_tab(mut s, .Differential, jobs)
+        },
+    }
+}
+
+/// Dónde va el teclado con un mensaje, si va a algún sitio.
+fn differential_focus(s: State, msg: DiffMsg) -> Option<ui.Id> {
+    match msg {
+        .Menu(.None) => if s.detail.differential.menu is .Some(side) { .Some(diff_pod_id(side)) } else { .None },
+        .Menu(.Some(side)) => {
+            let options = diff_options(s, side)
+            .Some(if options.len() == 0 { diff_pod_id(side) } else { diff_option_id(options[diff_chosen(s, side)].0) })
+        },
+        .MenuAt(_, pod, _) => .Some(diff_option_id(pod)),
+        .Pick(side, _) => .Some(diff_pod_id(side)),
+        .Of(_, .Keys) => .Some(tab_id(.Differential)),
+        _ => .None,
+    }
+}
+
+fn State.compared(s: State, side: DiffSide) -> str { if side == .Good { s.detail.differential.good.clone() } else { s.detail.differential.bad.clone() } }
+
+/// El puesto del pod de ese lado en su desplegable; el primero si aún no hay ninguno.
+fn diff_chosen(s: State, side: DiffSide) -> u64 {
+    let now = s.compared(side)
+    diff_options(s, side).find_index { o => o.0 == now } ?? 0
+}
+
+/// Todos los pods de la carga, que son los que se pueden comparar.
+fn State.own_pods(s: State) -> Vec<PodDetail> { if s.detail.graph is .Some(g) { g.pods.clone() } else { Vec.new() } }
+
+/// Pone un pod en su lado. Si ya estaba en el otro, se cambian.
+fn pick_pod(mut s: State, side: DiffSide, pod: str) {
+    let (good, bad) = (s.detail.differential.good.clone(), s.detail.differential.bad.clone())
+    if side == .Good {
+        if pod == bad { set_pair(mut s, pod, good); s.detail.differential.bad_picked = good != "" } else { set_pair(mut s, pod, bad) }
+        s.detail.differential.good_picked = true
+    } else {
+        if pod == good { set_pair(mut s, bad, pod); s.detail.differential.good_picked = bad != "" } else { set_pair(mut s, good, pod) }
+        s.detail.differential.bad_picked = true
+    }
+}
+
+/// Con otra pareja, lo que se había leído ya no vale, y lo que esté de camino tampoco.
+fn set_pair(mut s: State, good: str, bad: str) {
+    if s.detail.differential.good == good && s.detail.differential.bad == bad { return }
+    s.detail.differential.good = good.clone()
+    s.detail.differential.bad = bad.clone()
+    s.detail.differential.contrast = .None
+    s.detail.differential.findings = Vec.new()
+    s.detail.differential.error = .None
+    s.detail.differential.pending = false
+    s.detail.differential.scroll = 0.0
+}
+
+/// La pareja que toca con estos pods. Se queda la que hay mientras valga; si no, el roto más nuevo (o, si no hay, el que
+/// lleve menos esperando) y el listo que lleve más tiempo en pie.
+fn pair_for(pods: Vec<PodDetail>, t: DifferentialTab) -> (str, str) {
+    let bad = ""
+    let bad_rank: (u8, i64) = (0, 0)
+    let good = ""
+    let good_at: i64 = 0
+    let keep_good = false
+    let keep_bad = false
+    for p in pods {
+        let class = p.class()
+        if p.row.name == t.bad && (t.bad_picked || class == .Broken || class == .Waiting) { keep_bad = true }
+        if p.row.name == t.good && (t.good_picked || class == .Ready) { keep_good = true }
+        if class == .Broken || (class == .Waiting && p.row.reason != "Terminating") {
+            let rank: (u8, i64) = (if class == .Broken { 2 } else { 1 }, p.row.created_at)
+            if rank.0 > bad_rank.0 || (rank.0 == bad_rank.0 && rank.1 > bad_rank.1) {
+                bad = p.row.name.clone()
+                bad_rank = rank
+            }
+        }
+        if class == .Ready && (good == "" || p.row.created_at < good_at) {
+            good = p.row.name.clone()
+            good_at = p.row.created_at
+        }
+    }
+    if keep_bad { bad = t.bad.clone() }
+    if keep_good { good = t.good.clone() }
+    // Elegido a mano como roto, uno listo no puede ser también con quien se compara.
+    if good == bad && bad != "" {
+        good = ""
+        for p in pods { if good == "" && p.class() == .Ready && p.row.name != bad { good = p.row.name.clone() } }
+    }
+    (good, bad)
+}
+
+/// Pide los dos pods si se está en su pestaña, hay a quién mirar y no están ya pedidos.
+fn ask_differential(mut s: State, jobs: std.sync.Channel<Job>) {
+    if s.detail.differential.pending || s.detail.gone || !(s.route is .Detail { tab: .Differential, .. }) || s.detail.graph is .None { return }
+    if s.detail.differential.vanished_at != 0 && s.detail.graph_at <= s.detail.differential.vanished_at { return }
+    let .Some(d) = s.detail.selected.clone() else { return }
+    let (good, bad) = pair_for(s.own_pods(), s.detail.differential)
+    if good != s.detail.differential.good { s.detail.differential.good_picked = false }
+    if bad != s.detail.differential.bad { s.detail.differential.bad_picked = false }
+    set_pair(mut s, good, bad)
+    if bad == "" { return }
+    let job = Job.LoadContrast { request: s.detail.request, r#namespace: d.r#namespace.clone(), good, bad }
+    s.detail.differential.pending = jobs.try_send(move job) is .Ok(_)
+}
+
+/// La respuesta es de la pareja que hay en pantalla.
+fn State.awaits(s: State, request: u64, good: str, bad: str) -> bool {
+    s.detail.selected.is_some() && request == s.detail.request && s.detail.differential.good == good && s.detail.differential.bad == bad
+}
+
+fn contrast_ready(mut s: State, request: u64, good: str, bad: str, move contrast: Option<Contrast>) {
+    if !s.awaits(request, good, bad) { return }
+    s.detail.differential.pending = false
+    s.detail.differential.error = .None
+    let .Some(c) = contrast else {
+        set_pair(mut s, good, "")
+        s.detail.differential.vanished_at = s.detail.graph_at
+        return
+    }
+    s.detail.differential.vanished_at = 0
+    s.detail.differential.findings = findings(c, s.own_pods(), s.nodes.items)
+    s.detail.differential.contrast = .Some(c)
+}
+
+fn contrast_failed(mut s: State, request: u64, good: str, bad: str, error: KubeError) {
+    if !s.awaits(request, good, bad) { return }
+    s.detail.differential.pending = false
+    s.detail.differential.error = .Some(s.cause(error))
+}
+
+// Lo que se pide.
+
+/// Los dos pods y sus eventos. `.None` si el roto ya no está; si el que no está es el otro, se sigue sin él.
+fn fetch_contrast(ns: str, good: str, bad: str) -> Option<Contrast> needs { http.Client } fails { KubeError } {
+    let .Some(y) = fetch_side(ns, bad)? else { return .None }
+    let x: Option<Side> = if good == "" { .None } else { fetch_side(ns, good)? }
+    // Sin permiso para los eventos se compara igual, y se dice que faltan.
+    let got = try fetch_events(ns, bad)
+    match move got {
+        .Ok(events) => y.events = .Some(events),
+        // Una sesión caducada lo es para todo.
+        .Err(e) => if e == KubeError.Login { fail e },
+    }
+    .Some(contrast_of(x, y))
+}
+
+fn fetch_side(ns: str, pod: str) -> Option<Side> needs { http.Client } fails { KubeError } {
+    let body = body_of(get("${list_url(.Pods, ns)}?fieldSelector=${encoded("metadata.name=$pod")}", REQUEST_MS)?, .Pods)?
+    let .Ok(side) = try parse_side(body) else { fail .BadData }
+    side
+}

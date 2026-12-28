@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-Una aplicación de escritorio para Linux para ver tu clúster de Kubernetes. Al abrir ves **Latido**: cuántas réplicas ha tenido listas cada carga, con lo roto primero. Al pinchar una carga ves su mapa (Ingress, Services y pods unidos con líneas), su Latido, sus logs y sus versiones. Al pinchar un pod ves por qué falla y sus eventos.
+Una aplicación de escritorio para Linux para ver tu clúster de Kubernetes. Al abrir ves **Latido**: cuántas réplicas ha tenido listas cada carga, con lo roto primero. Al pinchar una carga ves su mapa (Ingress, Services y pods unidos con líneas), su Latido, sus logs y sus versiones. Al pinchar un pod ves por qué falla y sus eventos, y con **Diferencial** lo comparas con uno sano.
 
 ![Latido con un clúster inventado](docs/heartbeat.png)
 
@@ -11,6 +11,14 @@ Esta versión solo lee: no cambia nada en el clúster. Está hecha en Blood, un 
 Solo pide lo que estás mirando y lo actualiza cada 5 segundos. La ventana sigue respondiendo aunque el clúster tarde.
 
 ![El mapa de una carga](docs/mapa.png)
+
+**Diferencial** compara un pod roto con otro listo de la misma carga: lo que se le pide a cada uno, campo a campo, y cómo están. Encima de la tabla dice lo que el clúster demuestra del fallo, con las pruebas debajo de cada frase. Lo que solo coincide sale como indicio, nunca como causa. Los valores que parecen un secreto no se enseñan.
+
+![Diferencial: la versión nueva tiene la mitad de memoria](docs/differential.png)
+
+**Angio** sigue una dirección, como `tienda.com/pagos`, desde su Ingress o su HTTPRoute (Gateway API) hasta los pods, y marca dónde se corta: un selector que no elige nada, un puerto que el Service no tiene, una ruta que su Gateway no acepta, ningún pod listo. Lee la configuración y no envía ninguna petición, así que no mira el DNS, los certificados ni las NetworkPolicies.
+
+![Angio: al selector del Service le falta una letra](docs/angio.png)
 
 ![Eventos](docs/eventos.png)
 

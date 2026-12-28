@@ -54,7 +54,7 @@ Lo que ha hecho falta saber en la práctica con Blood 0.0.19. Para el resto: `bl
 - `let (a, b) = all { f()?, g()? }` va a la vez y ya propaga el primer error: un `?` detrás de la llave no compila. Con un fallo corta las demás, y el error que propaga es el de la primera que falla por orden de escritura, también si solo falló porque la cortaron: por eso `fetch_allowed` no falla si `std.tasks.scope_cancelled()`.
 - El canal también es lineal: `std.sync.Channel.release(move ch)` al final. Dentro de un `scope`, el `fork` lo usa sin `share()`.
 - `scope` espera a sus tareas al salir. Con `cancel()` tras cerrar la ventana, un GET pendiente se corta enseguida: probado cerrando al segundo con una respuesta de 5 s.
-- `Task.cancel` y `CancelToken.cancel` **no** despiertan a una tarea parada en `send()` o `recv()`, aunque `blood guide concurrency` diga que sí: el `scope` se queda esperando para siempre. Sí funcionan cerrar el canal, y `recv_timeout`, `try_send` y `std.tasks.sleep` en trozos cortos (`worker.blood`).
+- `Task.cancel` y `CancelToken.cancel` **no** despiertan a una tarea parada en `send()` o `recv()`, aunque `blood guide concurrency` diga que sí: el `scope` se queda esperando para siempre. Sí funcionan cerrar el canal, y `recv_timeout`, `try_send` y `std.tasks.sleep` en trozos cortos (`app/worker.blood`).
 - **`Task.cancel` corta el `scope` entero**, no solo esa tarea: las hermanas también ven `scope_cancelled()`. Para acabar solo una, que mire algo suyo, como un canal cerrado.
 - Un `struct` con un canal dentro no se puede capturar en un `fork` («must be Shareable»), aunque el canal suelto sí. Un `Mutex` con un `Vec` dentro, sí (`Scribe`).
 - Para probar un disco lleno, una capa de `std.sys.Fs` que falla en `write_all` y deja pasar lo demás con `..` (`FullDisk`).
@@ -76,7 +76,7 @@ Lo que ha hecho falta saber en la práctica con Blood 0.0.19. Para el resto: `bl
 ## Ventana
 
 - `on` solo corre cuando llega un mensaje, así que el primer `.Tick` hay que ponerlo a mano. `ui.run` no deja hacerlo; se abre con `ui.Window.open` + `ui.Scene.new`, se lanza con `ui.dispatch_with` y se sigue con `sh.run_with`. Ejemplo completo en `run_window`, en `main.blood`.
-- Todo mensaje redibuja la ventana entera, también los que no cambian nada: no hay forma de evitarlo desde `on`. Por eso los ticks van más espaciados cuando no se espera nada (`on`, en `app.blood`).
+- Todo mensaje redibuja la ventana entera, también los que no cambian nada: no hay forma de evitarlo desde `on`. Por eso los ticks van más espaciados cuando no se espera nada (`on`, en `app/app.blood`).
 - `cmds.after` no se puede cancelar. Para adelantar un tick se pide otro con un número nuevo y el viejo, al llegar, no pide el siguiente.
 - El cierre `on` de `ui.run` y `Window.run_with` no puede usar servicios (`needs`), por ejemplo `std.sys.Clock`: el compilador lo rechaza con `block_expand` y señala otra línea. Hay dos salidas: no usar servicios ahí (el tiempo se lee con `std.perf.now_ns()`, que no los necesita) o usar `ui.app.run`, que sí lo admite pero añade la dependencia `ui.app` y tampoco devuelve el estado.
 
@@ -91,7 +91,7 @@ Lo que ha hecho falta saber en la práctica con Blood 0.0.19. Para el resto: `bl
 - `ui` 0.0.19 no compone las teclas muertas en Linux: `´` y `e` dan `e`. La `ñ` y lo que salga de una sola tecla sí funcionan.
 - Si a la letra del sistema le falta un símbolo (`✗ ↻ ✓`), `ui` solo lo busca en DejaVu Sans o, si no está, en Noto Sans.
 
-- **Control es `cmd`.** En Linux, `ui` entrega la tecla Control como `Mods { cmd: true }`, no como `ctrl`. Un test que mande `ctrl` pasa igual y en la ventana no ocurre nada: solo se ve con `xdotool` (`ctrl()`, en `shell.blood`).
+- **Control es `cmd`.** En Linux, `ui` entrega la tecla Control como `Mods { cmd: true }`, no como `ctrl`. Un test que mande `ctrl` pasa igual y en la ventana no ocurre nada: solo se ve con `xdotool` (`ctrl()`, en `app/shell.blood`).
 - `cmds.focus(id)` a algo que aún no se ve, o que tapaba una capa, solo funciona con un `button_box` o con `on_input`. A una fila con solo `on_click` no, aunque el tabulador sí llegue.
 - `on` no sabe dónde está el foco. Para devolverlo luego, quien lo tiene lo dice al enviar el mensaje (`key_input`).
 - `Window.upload_image` admite 256 imágenes y no se puede llamar desde `on`. Para cambiar de tema con la ventana abierta: `cmds.quit()`, cambiar lo que haga falta, `scene.quit = false` y otra vez `run_with`. No se pierde ni el foco (`run_window`).
@@ -113,7 +113,7 @@ Lo que ha hecho falta saber en la práctica con Blood 0.0.19. Para el resto: `bl
 
 ## HTTP
 
-- `http.ClientFetch` no sabe usar un socket Unix. `http.UpstreamTarget.Unix` existe, pero en 0.0.19 solo lo lee `http.parse_upstream_target`: nadie se conecta con él. Lo que sirve es `std.sys.Unix.connect` y `http.HttpStream.open_fd`, con `http.TlsNone` (`UnixClient`, en `socket.blood`).
+- `http.ClientFetch` no sabe usar un socket Unix. `http.UpstreamTarget.Unix` existe, pero en 0.0.19 solo lo lee `http.parse_upstream_target`: nadie se conecta con él. Lo que sirve es `std.sys.Unix.connect` y `http.HttpStream.open_fd`, con `http.TlsNone` (`UnixClient`, en `cluster/socket.blood`).
 - `std.sys.Unix` no es `shareable`: una capa de `http.Client`, que sí lo es, no lo puede pedir en su `needs`. Se pone dentro, con `provide { std.sys.Unix.Live }`.
 
 - `HttpStream.next_chunk` da el cuerpo según llega. Con `idle_ms: 0` y `total_ms: 0` espera lo que haga falta, y cancelar su tarea la corta en el momento.

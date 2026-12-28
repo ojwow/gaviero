@@ -45,15 +45,15 @@ paths="$paths,"'^/apis/autoscaling/v2/(namespaces/[a-z0-9-]+/)?horizontalpodauto
 paths="$paths,"'^/api/v1/(namespaces/[a-z0-9-]+/)?(pods|events)$'
 paths="$paths,"'^/api/v1/namespaces/[a-z0-9-]+/pods/[a-z0-9]([a-z0-9.-]*[a-z0-9])?/log$'
 paths="$paths,"'^/api/v1/namespaces/[a-z0-9-]+/services$'
-paths="$paths,"'^/apis/networking\.k8s\.io/v1/namespaces/[a-z0-9-]+/ingresses$'
+paths="$paths,"'^/apis/networking\.k8s\.io/v1/(namespaces/[a-z0-9-]+/)?ingresses$'
 paths="$paths,"'^/api/v1/nodes$'
 paths="$paths,"'^/apis/metrics\.k8s\.io/v1beta1/nodes$'
 paths="$paths,"'^/apis/([a-z0-9-]+\.)+[a-z0-9-]+/v[a-z0-9]+/(namespaces/[a-z0-9-]+/)?[a-z0-9-]+$'
 # Y lo que no, aunque esté en lo anterior.
 never='^/apis/([^/]+/)+secrets$'
 never="$never,"'^/apis/(oauth|user)\.openshift\.io/'
-never="$never,"'^/apis/(admissionregistration|apiregistration|authentication|authorization|certificates|coordination|discovery|events|flowcontrol\.apiserver|internal\.apiserver|node|rbac\.authorization|resource|scheduling|storage|storagemigration)\.k8s\.io/'
-never="$never,"'^/apis/networking\.k8s\.io/v[a-z0-9]+/([a-z]+|namespaces/[^/]+/networkpolicies)$'
+never="$never,"'^/apis/(admissionregistration|apiregistration|authentication|authorization|certificates|coordination|events|flowcontrol\.apiserver|internal\.apiserver|node|rbac\.authorization|resource|scheduling|storage|storagemigration)\.k8s\.io/'
+never="$never,"'^/apis/networking\.k8s\.io/v[a-z0-9]+/(ingressclasses|ipaddresses|servicecidrs|networkpolicies|namespaces/[^/]+/networkpolicies)$'
 never="$never,"'^/apis/metrics\.k8s\.io/v[a-z0-9]+/(namespaces/[^/]+/)?pods$'
 
 # Las opciones de seguridad son obligatorias: sin ellas, los tests tienen que fallar.

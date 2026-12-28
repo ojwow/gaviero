@@ -1,0 +1,253 @@
+/// Por qué un pod no está listo, dicho solo con lo que da el clúster. Función pura.
+///
+/// Cada conclusión lleva un sello. **Comprobado**: los datos lo dicen, y van debajo. **Indicio**: apunta a eso y no lo
+/// prueba. Que dos cosas coincidan nunca basta para «Comprobado».
+namespace venule
+
+@derive(Copy, Eq)
+enum Seal { Proven, Hint }
+
+/// Un dato del clúster en el que se apoya una conclusión, y cuándo pasó; 0 si no se sabe o da igual.
+struct Evidence {
+    text: str,
+    at: i64 = 0,
+}
+
+struct Finding {
+    seal: Seal,
+    text: DiffText,
+    parts: Vec<str> = Vec.new(),
+    proofs: Vec<Evidence> = Vec.new(),
+}
+
+/// Lo que hay que decir de estos dos pods, por orden: si no son de la misma versión, qué le pasa al roto y con qué
+/// coincide. `pods` son todos los de la carga, y `nodes`, los nodos que se conocen.
+fn findings(c: Contrast, pods: Vec<PodDetail>, nodes: Vec<NodeRow>) -> Vec<Finding> {
+    let out: Vec<Finding> = Vec.new()
+    let bad = c.bad.detail
+    if bad.class() == .Ready || bad.class() == .Finished { return [proven(if bad.class() == .Ready { .IsReady } else { .IsFinished }, [bad.row.name.clone()], Vec.new())] }
+    let same_version = true
+    if c.good is .Some(g) && g.revision.key == c.bad.revision.key && g.revision.value != c.bad.revision.value {
+        same_version = false
+        out.push(proven(.OtherVersion, Vec.new(), [evidence("${g.revision.key}: ${g.revision.value} / ${c.bad.revision.value}")]))
+    }
+    let node = node_of(nodes, bad.row.node)
+    let down = node is .Some(n) && is_node_down(n.problem)
+    let cause: Option<Finding> = if bad.row.reason == "Terminating" { .Some(proven(.Closing, Vec.new(), Vec.new())) } else { cause_of(c.bad) }
+    if cause is .Some(f) { out.push(f) } else if !down { out.push(Finding { seal: .Hint, text: .NoExplanation }) }
+    if same_version && c.good.is_some() && c.different(true) == 0 { out.push(proven(.SameAsked, Vec.new(), Vec.new())) }
+    if node is .Some(n) && n.problem != "" {
+        out.push(if down { proven(.NodeDown, [n.name.clone(), n.problem.clone()], Vec.new()) } else { Finding { seal: .Hint, text: .NodePressure, parts: [n.name.clone(), n.problem.clone()] } })
+    }
+    if same_node(pods) is .Some((name, count)) { out.push(Finding { seal: .Hint, text: .SameNode, parts: ["$count", name] }) }
+    let .Some(g) = c.good else { return out }
+    for x in bad.containers {
+        let .Some(y) = g.detail.container(x.name) else { continue }
+        if x.image == y.image && x.digest != "" && y.digest != "" && x.digest != y.digest {
+            out.push(Finding { seal: .Hint, text: .OtherContent, parts: [x.image.clone()], proofs: [evidence("imageID: ${y.digest}"), evidence("imageID: ${x.digest}")] })
+        }
+    }
+    out
+}
+
+fn proven(text: DiffText, move parts: Vec<str>, move proofs: Vec<Evidence>) -> Finding { Finding { seal: .Proven, text, parts, proofs } }
+
+fn evidence(text: str) -> Evidence { Evidence { text: text.clone() } }
+
+fn node_of(nodes: Vec<NodeRow>, name: str) -> Option<NodeRow> {
+    if name == "" { return .None }
+    for n in nodes { if n.name == name { return .Some(n.clone()) } }
+    .None
+}
+
+fn is_node_down(problem: str) -> bool { problem == "NotReady" || problem == "Unknown" }
+
+/// El nodo en el que están todos los rotos, si son varios y hay alguno listo en otro sitio y ninguno en él.
+fn same_node(pods: Vec<PodDetail>) -> Option<(str, u64)> {
+    let node = ""
+    let broken: u64 = 0
+    for p in pods {
+        if p.class() != .Broken { continue }
+        if p.row.node == "" || (broken > 0 && p.row.node != node) { return .None }
+        node = p.row.node.clone()
+        broken += 1
+    }
+    if broken < 2 { return .None }
+    let elsewhere = false
+    for p in pods {
+        if p.class() != .Ready { continue }
+        if p.row.node == node { return .None }
+        elsewhere = true
+    }
+    if elsewhere { .Some((node, broken)) } else { .None }
+}
+
+/// Lo que le pasa a un pod que no está listo; `.None` si nada lo dice.
+fn cause_of(s: Side) -> Option<Finding> {
+    let p = s.detail
+    if p.phase == "Failed" && p.row.reason != "" && p.message != "" {
+        let evicted = p.row.reason == "Evicted"
+        return .Some(proven(if evicted { .Evicted } else { .GivenUp }, [if evicted { p.row.node.clone() } else { p.row.reason.clone() }], [evidence("status.message: ${p.message}")]))
+    }
+    if p.condition("PodScheduled") is .Some(c) && c.status == "False" {
+        if missing_in(c.message) is .Some(f) { return .Some(f) }
+        return .Some(proven(if c.reason == "SchedulingGated" { .Gated } else { .NoNode }, Vec.new(), [evidence("PodScheduled: ${c.reason}: ${c.message}")]))
+    }
+    // Los de arranque van antes: mientras no acaben, los demás ni empiezan.
+    for first in [true, false] {
+        for c in p.containers {
+            if (c.role != .Main) != first { continue }
+            if container_cause(s, c) is .Some(f) { return .Some(f) }
+        }
+    }
+    if waits_to_start(p) {
+        for e in s.events ?? Vec.new() {
+            let text: DiffText = match e.reason {
+                "FailedMount" | "FailedAttachVolume" | "FailedMapVolume" => .NoVolume,
+                "FailedCreatePodSandBox" => .NoSandbox,
+                _ => continue,
+            }
+            return .Some(missing_in(e.message) ?? proven(text, Vec.new(), [event_evidence(e)]))
+        }
+        return .Some(proven(.Starting, [p.row.reason.clone()], Vec.new()))
+    }
+    if p.row.healthy && p.condition("Ready") is .Some(c) && c.status != "True" && c.reason == "ReadinessGatesNotReady" {
+        return .Some(proven(.MissingGate, Vec.new(), [evidence("Ready: ${c.reason}: ${c.message}")]))
+    }
+    .None
+}
+
+/// Tiene nodo y ninguno de sus contenedores ha llegado a empezar.
+fn waits_to_start(p: PodDetail) -> bool {
+    if p.row.node == "" || p.phase != "Pending" { return false }
+    !(p.containers.any { c => !(c.state is .Unknown) && !(c.state is .Waiting { reason, .. } && (reason == "" || is_generic_wait(reason))) && !(c.role == .Init && c.state is .Ended(end) && end.exit == 0) })
+}
+
+fn event_evidence(e: Event) -> Evidence { Evidence { text: "${e.reason}${if e.count > 1 { " x${e.count}" } else { "" }}: ${e.message}", at: e.at } }
+
+/// El último evento que cumple `wanted`: vienen del más nuevo al más viejo.
+fn last_event(s: Side, wanted: |Event| -> bool) -> Option<Event> {
+    for e in s.events ?? Vec.new() { if wanted(e) { return .Some(e.clone()) } }
+    .None
+}
+
+fn container_cause(s: Side, c: ContainerRow) -> Option<Finding> {
+    let name = c.name
+    if c.state is .Waiting { reason, message } && reason != "CrashLoopBackOff" {
+        if reason == "" || is_generic_wait(reason) { return .None }
+        let said: Vec<Evidence> = Vec.new()
+        if message != "" { said.push(evidence("$name, $reason: $message")) }
+        if is_one_of(NO_IMAGE, reason) {
+            // Mientras espera para volver a probar, el motivo puede estar solo en el evento.
+            if !message.contains("rpc error") && last_event(s, { e => e.reason == "Failed" && e.message.starts_with("Failed to pull image") && belongs(e, c, s) }) is .Some(e) { said.push(event_evidence(e)) }
+            return .Some(proven(.NoImage, [name.clone(), c.image.clone()], said))
+        }
+        if missing_in(message) is .Some(f) { return .Some(f) }
+        return .Some(proven(if reason == "CreateContainerConfigError" { .BadConfig } else { .CannotStart }, [name.clone(), reason.clone()], said))
+    }
+    // Lo que cuenta es cómo se ha cerrado: ahora o, si está esperando o ha vuelto a arrancar, la vez anterior.
+    let end: Option<Ending> = match c.state {
+        .Ended(e) => if c.role == .Init && e.exit == 0 { .None } else { .Some(e.clone()) },
+        .Running { .. } => crashed_before(c),
+        .Waiting { .. } => c.last.clone(),
+        .Unknown => .None,
+    }
+    if end is .Some(e) { return .Some(ending_cause(s, c, e)) }
+    if !(c.state is .Running { .. }) || c.ready { return .None }
+    probe_cause(s, c)
+}
+
+const NO_IMAGE: [str; 6] = ["ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull", "ImageInspectError", "RegistryUnavailable"]
+
+/// Un evento es de este contenedor si lo dice o si no puede ser de otro.
+fn belongs(e: Event, c: ContainerRow, s: Side) -> bool { e.container == c.name || (e.container == "" && s.detail.containers.len() == 1) }
+
+fn ending_cause(s: Side, c: ContainerRow, end: Ending) -> Finding {
+    let proofs: Vec<Evidence> = [Evidence { text: "${c.name}, ${if c.state is .Ended(_) { "state" } else { "lastState" }}: ${ending_words(end)}", at: end.at ?? 0 }]
+    if end.reason == "OOMKilled" {
+        let .Some(limit) = label_value(c.limits, "memory") else { return proven(.NoMemory, [c.name.clone()], proofs) }
+        proofs.push(evidence("${c.name}, resources.limits.memory: $limit"))
+        return proven(.NoMemoryLimit, [c.name.clone(), limit], proofs)
+    }
+    // El kubelet lo dice así: «Container app failed liveness probe, will be restarted».
+    for probe in ["liveness", "startup"] {
+        if last_event(s, { e => e.reason == "Killing" && e.message.contains("Container ${c.name} failed $probe probe") }) is .Some(killed) {
+            proofs.push(event_evidence(killed))
+            if last_event(s, { e => e.reason == "Unhealthy" && probe_name(e.message) == probe && belongs(e, c, s) }) is .Some(why) { proofs.push(event_evidence(why)) }
+            return proven(.KilledByProbe, [c.name.clone(), "${probe}Probe"], proofs)
+        }
+    }
+    if end.exit == 0 { return proven(.EndsWell, [c.name.clone()], proofs) }
+    if signal_of(end.exit) is .Some(signal) { proofs.push(evidence("exit ${end.exit} = 128 + ${end.exit - 128}, $signal")) }
+    if end.message == "" { return proven(.Crashes, [c.name.clone(), ending_words(end)], proofs) }
+    proofs.push(evidence("terminationMessage: ${end.message}"))
+    proven(.CrashesSaying, [c.name.clone(), ending_words(end)], proofs)
+}
+
+fn label_value(all: Vec<Label>, name: str) -> Option<str> {
+    for l in all { if l.key == name { return .Some(l.value.clone()) } }
+    .None
+}
+
+/// La señal que lo cerró, si el número dice que fue una.
+fn signal_of(exit: i64) -> Option<str> {
+    match exit - 128 {
+        1 => .Some("SIGHUP"),
+        2 => .Some("SIGINT"),
+        3 => .Some("SIGQUIT"),
+        4 => .Some("SIGILL"),
+        6 => .Some("SIGABRT"),
+        7 => .Some("SIGBUS"),
+        8 => .Some("SIGFPE"),
+        9 => .Some("SIGKILL"),
+        11 => .Some("SIGSEGV"),
+        13 => .Some("SIGPIPE"),
+        15 => .Some("SIGTERM"),
+        _ => .None,
+    }
+}
+
+/// `Readiness probe failed: …` es de `readiness`; vacío si el mensaje no es de ninguna.
+fn probe_name(message: str) -> str {
+    for name in ["Readiness", "Liveness", "Startup"] { if message.starts_with("$name probe ") { return std.text.lower(name) } }
+    ""
+}
+
+/// Está en marcha y no está listo. Con `readinessProbe` o `startupProbe`, es que no la ha pasado.
+fn probe_cause(s: Side, c: ContainerRow) -> Option<Finding> {
+    let probes: Vec<str> = Vec.new()
+    if s.startup.contains(c.name) { probes.push("startup") }
+    if s.readiness.contains(c.name) { probes.push("readiness") }
+    if probes.len() == 0 { return .None }
+    let since = if c.state is .Running { since: .Some(at) } { at } else { 0 }
+    // Un fallo de antes de arrancar esta vez no cuenta.
+    if last_event(s, { e => e.reason == "Unhealthy" && e.at >= since && probes.contains(probe_name(e.message)) && belongs(e, c, s) }) is .Some(e) {
+        return .Some(proven(.ProbeFails, [c.name.clone(), "${probe_name(e.message)}Probe"], [event_evidence(e)]))
+    }
+    .Some(proven(.ProbeWaits, [c.name.clone(), std.text.join(["${p}Probe" for p in probes], ", ")], [evidence("${c.name}, ready: false")]))
+}
+
+/// Las tres formas en que Kubernetes nombra algo de lo que depende un pod.
+const NAMED: [(str, str); 3] = [("configmap \"", "ConfigMap"), ("secret \"", "Secret"), ("persistentvolumeclaim \"", "PersistentVolumeClaim")]
+
+fn place_of(text: str, wanted: str, from: u64) -> Option<u64> { try { .Some(std.text.find_from(text, wanted, from)?) } catch { std.NotFound { .. } => .None } }
+
+/// Lo que falta según un mensaje: una clave (`couldn't find key url in ConfigMap tienda/pagos`) o el objeto entero
+/// (`configmap "pagos" not found`).
+fn missing_in(message: str) -> Option<Finding> {
+    let head = "couldn't find key "
+    if place_of(message, head, 0) is .Some(at) {
+        let words = std.text.split(message[at + head.len..message.len].clone(), " ")
+        if words.len() >= 4 && words[1] == "in" {
+            let place = std.text.split(words[3], "/")
+            return .Some(proven(.MissingKey, [words[0].clone(), "${words[2]}/${place[place.len() - 1]}"], [evidence(message)]))
+        }
+    }
+    for kind in NAMED {
+        let .Some(at) = place_of(message, kind.0, 0) else { continue }
+        let from = at + kind.0.len
+        let .Some(end) = place_of(message, "\"", from) else { continue }
+        if message[end..message.len].starts_with("\" not found") { return .Some(proven(.MissingObject, ["${kind.1}/${message[from..end]}"], [evidence(message)])) }
+    }
+    .None
+}

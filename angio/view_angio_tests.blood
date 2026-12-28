@@ -1,0 +1,134 @@
+/// Tests de Angio en pantalla: qué direcciones se ofrecen, qué se pide y lo que se ve.
+namespace venule
+
+/// Angio abierto con estas entradas.
+fn at_angio(items: Vec<Inlet>) -> State {
+    let s = on_screen(State.new(), .Angio)
+    s.now_ns = std.perf.now_ns()
+    apply_reply(mut s, Reply.Listed { rows: Rows.Inlets { items: items.clone(), gates: Vec.new(), failed: Vec.new() }, at: AT, only: "" })
+    s
+}
+
+fn shop() -> Vec<Inlet> {
+    inlets([ingress_json("tienda", OLD, rules_json([rule_json("tienda.com", [("/pagos", "Prefix", "pagos"), ("/web", "Prefix", "web")]), rule_json("api.tienda.com", [("/", "Prefix", "api")])]))])
+}
+
+/// Sigue una dirección y devuelve lo que se pide para ello.
+fn trace(mut s: State, address: str) -> str {
+    let jobs = std.sync.Channel.new<Job>(4)
+    update_angio(mut s, AngioMsg.Trace(address.clone(), .Mouse), jobs)
+    let out = queued(jobs)
+    std.sync.Channel.release(move jobs)
+    out
+}
+
+fn answered(mut s: State, items: Vec<Backing>) { apply_reply(mut s, Reply.BackingsReady { request: s.angio.request, items: items.clone() }) }
+
+test "the known addresses are offered in order, and what is typed narrows them or is traced as it is" {
+    let x = screen(at_angio(shop()), 1280.0, 800.0)
+    assert x.texts().contains("api.tienda.com\nIngress/tienda en tienda\ntienda.com/pagos\nIngress/tienda en tienda\ntienda.com/web\n")
+    let s = at_angio(shop())
+    s.angio.text = "https://tienda.com/pagos/123"
+    let (typed, _) = angio_choices(s)
+    assert typed.len() == 1 && typed[0].title == "Trazar tienda.com/pagos/123" && typed[0].address == "https://tienda.com/pagos/123"
+    s.angio.text = "tienda.com/web"
+    assert angio_choices(s).0.len() == 1
+    // Un trozo de nombre no lo atiende nadie: lo que se busca va antes.
+    s.angio.text = "api"
+    let (some, _) = angio_choices(s)
+    assert some.len() == 2 && some[0].address == "api.tienda.com" && some[1].title == "Trazar api"
+    s.namespace_filter = "otro"
+    s.angio.text = ""
+    assert angio_choices(s).0.len() == 0
+}
+
+test "it is followed with the keyboard, and escape goes back to the addresses" {
+    let x = screen(at_angio(shop()), 1280.0, 800.0)
+    x.input(.Focus { id: angio_field_id() })
+    x.input(.Key { key: .Down })
+    x.input(.Key { key: .Enter })
+    assert x.log.s.angio.web == .Some(WebAddress { host: "tienda.com", path: "/pagos" })
+    x.input(.Key { key: .Escape })
+    assert x.log.s.angio.web is .None && x.log.s.angio.text == ""
+}
+
+test "the trail is asked for once at a time, and a late answer is not of this one" {
+    let s = at_angio(shop())
+    assert trace(mut s, "tienda.com/pagos") == "destinos pagos"
+    let late = s.angio.request
+    assert screen(s.clone(), 1280.0, 800.0).texts().contains("Siguiendo la dirección…")
+    assert trace(mut s, "tienda.com/web") == "destinos web"
+    apply_reply(mut s, Reply.BackingsReady { request: late, items: [sound()] })
+    assert s.angio.trail is .None && s.angio.pending
+    apply_reply(mut s, Reply.BackingsFailed { request: s.angio.request, error: .Login })
+    assert !s.angio.pending && screen(s, 1280.0, 800.0).texts().contains("Tu sesión del clúster ha caducado")
+}
+
+test "the page says where it is cut, with its evidence, and what is behind stays off" {
+    let s = at_angio(shop())
+    assert trace(mut s, "tienda.com/pagos") == "destinos pagos"
+    let b = Backing { ready: 0, pods: Vec.new(), ..sound() }
+    answered(mut s, [b])
+    let text = screen(s.clone(), 1280.0, 1000.0).texts()
+    assert text.contains("✗\nCortado en Service/pagos\n1\n") && text.contains("Ingress/tienda\n✓\n")
+    assert text.contains("spec.rules[0].http.paths[0]\n/pagos (Prefix)\nbackend\npagos:80")
+    assert text.contains("Service/pagos\n✗\n") && text.contains("spec.selector\napp=pagos-api") && text.contains("Comprobado\nSu selector no elige ningún pod.")
+    assert text.contains("\n3\ntargetPort\n4\nPods\n") && text.contains("no se ha enviado ninguna petición")
+    answered(mut s, [sound()])
+    let fine = screen(s, 1280.0, 1000.0).texts()
+    assert fine.contains("✓\nLlega\n") && !fine.contains("Cortado")
+}
+
+test "an address that nobody serves says so, and which paths that host has" {
+    let s = at_angio(shop())
+    assert trace(mut s, "tienda.com/nada") == ""
+    let text = screen(s.clone(), 1280.0, 800.0).texts()
+    assert text.contains("Ningún Ingress ni HTTPRoute atiende tienda.com/nada.") && text.contains("solo se atienden estas rutas: /pagos, /web")
+    // Con una lista sin leer puede que sí, y se dice.
+    s.angio.failed = [KubeError.Forbidden { list: .HttpRoutes }]
+    assert screen(s, 1280.0, 800.0).texts().contains("No tienes permiso para ver HTTPRoute.")
+    assert screen(at_angio(Vec.new()), 1280.0, 800.0).texts().contains("Este clúster no tiene ningún Ingress ni HTTPRoute.")
+}
+
+test "the pods of the trail open their workload, and going back returns here" {
+    let s = opened()
+    let jobs = std.sync.Channel.new<Job>(4)
+    apply_reply(mut s, Reply.Listed { rows: Rows.Inlets { items: shop(), gates: Vec.new(), failed: Vec.new() }, at: AT, only: "" })
+    update_angio(mut s, AngioMsg.Trace("tienda.com/pagos", .Keys), jobs)
+    answered(mut s, [sound()])
+    assert s.route == .Angio
+    let .Some(trail) = s.angio.trail.clone() else { assert false; std.sync.Channel.release(move jobs); return }
+    let .Some(to) = trail.steps[3].opens.clone() else { assert false; std.sync.Channel.release(move jobs); return }
+    go(mut s, to, jobs)
+    let there = at_place(s)
+    leave(mut s, jobs)
+    std.sync.Channel.release(move jobs)
+    assert there == "Deployment pagos-api Mapa" && s.route == .Angio && s.angio.trail.is_some()
+}
+
+test "the panel of an ingress on the map leads to its trail" {
+    let s = with_map([pod("a", "")], 1)
+    s.detail.open = .Some("ingress/ing-0")
+    let g = s.detail.graph.clone() ?? lone_graph(deploy())
+    let key = g.nodes[0].key.clone()
+    assert g.nodes[0].kind == .Ingress
+    s.detail.open = .Some(key)
+    assert panel_text(s).contains("[Angio h0.example.com]")
+}
+
+test "a trail with long names stays inside a narrow window, and scrolls" {
+    for w in [640.0f32, 900.0] {
+        let s = at_angio(shop())
+        let _ = trace(mut s, "tienda.com/pagos")
+        let long = sound()
+        long.slices = [std.text.repeat("pagos", 30)]
+        answered(mut s, [long])
+        let x = screen(s, w, 480.0)
+        assert x.misplaced(w) == ""
+        x.input(.Focus { id: angio_body_id() })
+        x.input(.Key { key: .End })
+        assert x.log.s.angio.scroll > 0.0
+        x.input(.Key { key: .Home })
+        assert x.log.s.angio.scroll == 0.0
+    }
+}

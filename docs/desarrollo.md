@@ -34,7 +34,7 @@ export BLOOD_CC="$HOME/.local/wgpu-native/bin/wgpu-cc"
 blood pkg fetch                 # la primera vez: baja las dependencias (necesita git)
 blood check
 blood test                      # todo
-blood test view_table.blood     # un archivo y lo que dependa de él
+blood test app/view_table.blood # un archivo y lo que dependa de él
 blood lint main.blood           # con rutas: sin ellas también revisa las dependencias
 ```
 
@@ -114,7 +114,7 @@ Todo lo que escribe es inventado y es del clúster de mentira. Hay que abrir Ven
 
 ### El archivo del historial
 
-`latido-HUELLA`, en `~/.local/state/venule`; la huella sale de la dirección del clúster y del contexto. Es texto, una línea por apunte, y solo se añade. El formato está explicado en `history.blood`. Reglas que hay que mantener:
+`latido-HUELLA`, en `~/.local/state/venule`; la huella sale de la dirección del clúster y del contexto. Es texto, una línea por apunte, y solo se añade. El formato está explicado en `heartbeat/history.blood`. Reglas que hay que mantener:
 
 - Cada línea se entiende sola, y ninguna línea cortada se lee como otra que valga.
 - Solo se apuntan cambios y, una vez por minuto, que la lista se ha seguido leyendo. Un hueco es que falte eso.
@@ -138,13 +138,13 @@ Lo que el proxy deja pasar y lo que no lo decide `kubectl`, así que se prueba c
 tools/test_kubectl.sh RUTA_DE_KUBECTL    # nunca usa tu configuración
 ```
 
-Si Venule pasa a pedir algo nuevo, hay que añadirlo a `accepted_paths` en `proxy.blood` y a `tools/fake_kubectl`; si no, el proxy lo rechaza con un 403. Las listas de cualquier grupo con punto ya pasan, porque pueden ser de un CRD, menos las de `rejected_paths`, que son las que Kubernetes tiene en grupos así y Venule no usa.
+Si Venule pasa a pedir algo nuevo, hay que añadirlo a `accepted_paths` en `cluster/proxy.blood` y a `tools/fake_kubectl`; si no, el proxy lo rechaza con un 403. Las listas de cualquier grupo con punto ya pasan, porque pueden ser de un CRD, menos las de `rejected_paths`, que son las que Kubernetes tiene en grupos así y Venule no usa.
 
 De un pod solo se deja pasar `pods/NOMBRE/log`: el guion comprueba que `exec`, `attach`, `portforward`, `proxy` y lo demás no llegan al clúster, tampoco pidiendo cambiar de protocolo.
 
-Los Secrets no pasan por el proxy, que filtra por ruta y no puede distinguir una lista sin contenido. Lo de Helm lo pregunta `helm.blood` con `kubectl get secrets -A -l owner=helm -L name,version,status,modifiedAt --no-headers`, que pide al clúster una tabla (`as=Table`) sin contenido. Dos cosas que hay que mantener:
+Los Secrets no pasan por el proxy, que filtra por ruta y no puede distinguir una lista sin contenido. Lo de Helm lo pregunta `operators/helm.blood` con `kubectl get secrets -A -l owner=helm -L name,version,status,modifiedAt --no-headers`, que pide al clúster una tabla (`as=Table`) sin contenido. Dos cosas que hay que mantener:
 
-- `KUBERC=off`, en esta orden y en todas las de `kubectl` (`KUBECTL`, en `proxy.blood`). Desde kubectl 1.34, `~/.kube/kuberc` puede poner `yaml` como salida por defecto de `get`, y se imprimirían los Secrets enteros, o `disable-filter` en `proxy`, y pasaría todo. `tools/test_kubectl.sh` lo prueba con uno que hace las dos cosas.
+- `KUBERC=off`, en esta orden y en todas las de `kubectl` (`KUBECTL`, en `cluster/proxy.blood`). Desde kubectl 1.34, `~/.kube/kuberc` puede poner `yaml` como salida por defecto de `get`, y se imprimirían los Secrets enteros, o `disable-filter` en `proxy`, y pasaría todo. `tools/test_kubectl.sh` lo prueba con uno que hace las dos cosas.
 - No contar columnas. Una etiqueta que falta sale en blanco, y el tipo de un Secret puede llevar espacios. El nombre y la revisión salen del nombre del Secret, y el resto solo se cree si la línea acaba repitiéndolos.
 
 La aplicación entera, con su ventana, se prueba con esto (necesita `xdotool`, y `Xvfb` si no hay pantalla):
@@ -167,8 +167,8 @@ RUTA_DE_K3S es el binario de [k3s](https://github.com/k3s-io/k3s/releases); comp
 
 ### Cómo van los logs
 
-- `stream_logs.blood` mira cada 2 s qué pods hay y abre una tarea y una conexión por contenedor (`follow=true`). Al cambiar de carga o de pantalla se cortan todas al momento.
-- `logs_board.blood` decide, sin red, qué se abre, qué se vuelve a pedir y qué ha acabado. Una lectura que se corta sigue con `sinceTime` y quita las líneas repetidas.
+- `logs/stream_logs.blood` mira cada 2 s qué pods hay y abre una tarea y una conexión por contenedor (`follow=true`). Al cambiar de carga o de pantalla se cortan todas al momento.
+- `logs/logs_board.blood` decide, sin red, qué se abre, qué se vuelve a pedir y qué ha acabado. Una lectura que se corta sigue con `sinceTime` y quita las líneas repetidas.
 - Las tareas dejan las líneas en `LogDesk`, detrás del cerrojo de `Scribe`, y la ventana las recoge en cada tick. Entre varios pods, cada línea espera 0,3 s a las demás; la que llega más tarde va a su sitio.
 - El recuadro es un solo control que pinta los renglones que caben (`paint_log`). Qué logs se leen lo dice solo `logs_on_screen`.
 - Al guardar se usa la carpeta de descargas y no el diálogo del escritorio: el portal contesta con una señal a quien le llamó, y `gdbus call` se va del bus en cuanto acaba la llamada.
@@ -200,3 +200,19 @@ tools/bench.sh BINARIO mapa    # solo el mapa de una carga
 ```
 
 Con 500 cargas y 3.000 pods inventados, mide cuánto tardan los primeros datos, cambiar de sección, un clic y el mapa, si la ventana responde con el clúster parado 5 s, y la CPU en reposo. También entra en Pods, con los 3.000 leídos, y mide la rueda, las teclas, el orden y la memoria. De Latido, con siete días de historial de esas 500 cargas, mide lo que tarda en verse, señalar un instante, cambiar el periodo, la rueda, la CPU en reposo (menos del 8 % de un núcleo) y la memoria (menos de 300 MB). De los logs, con 5.000 líneas por segundo entre cuatro pods, mide lo que tardan en verse, escribir en la búsqueda, parar y seguir, cuánto tarda en llegar una línea, que no se pierda ninguna y la memoria. Falla si se pasa de 1 s en los datos o el mapa, de 100 ms de mediana al cambiar de sección, de 150 ms de mediana en el clic, de 150 ms en cualquier movimiento por la lista de pods o de 250 ms en la respuesta. Abre su propia pantalla, así que no toca la tuya.
+
+## 7. Diferencial
+
+- La carpeta `differential`: `compare.blood` da las filas y `findings.blood`, las conclusiones; los dos son puros. `differential_tab.blood` elige la pareja y pide los datos (los dos pods y los eventos del roto).
+- Una conclusión nueva es una rama en `cause_of` o `container_cause`, su texto en `text_differential.blood` y un test con el mensaje tal como lo escribe Kubernetes. «Comprobado» solo si un dato del clúster lo dice, y ese dato va en `proofs`; que dos cosas coincidan es siempre un indicio.
+- Lo que Kubernetes pone distinto a cada pod sin que nadie lo pida (el volumen de su cuenta de servicio, el nodo que ata un DaemonSet, la zona que copia del nodo) no es una diferencia: ver `is_own_field` y `only_names`.
+
+## 8. Angio
+
+- La carpeta `angio`: `inlets.blood` lee Ingress, HTTPRoute y Gateway y decide cuál atiende una dirección; `backing.blood` lee lo que hay detrás (Service, EndpointSlice y pods), y `steps.blood` monta el recorrido. Salvo las peticiones, todo es puro.
+- Quién gana: el host más concreto del clúster y, entre los suyos, la ruta más larga por trozos enteros. Con un host propio no se miran los generales. En un Ingress el asterisco es un solo nombre; en un HTTPRoute, varios.
+- «Cortado» solo si un dato lo demuestra. Lo que no se ha podido leer, un `containerPort` distinto o un Ingress sin dirección dejan el paso sin confirmar.
+- De varios destinos se enseña el peor, y si los demás van bien se dice qué parte del peso se pierde.
+- No hay Routes de OpenShift todavía.
+- En el mapa, un HTTPRoute sale como un Ingress (`Inlet.on_map`).
+- Los casos del clúster de mentira están en `tools/fake_network.py`.

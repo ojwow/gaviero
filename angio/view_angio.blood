@@ -1,0 +1,296 @@
+/// Angio en pantalla: el campo, las direcciones que hay y el recorrido de la elegida.
+namespace venule
+
+/// El cuadro con el número de cada paso, y lo que lo separa de lo suyo.
+const STEP_BOX: f32 = 30.0
+const STEP_GAP: f32 = 14.0
+const STEP_BOTTOM: f32 = 16.0
+const VERDICT_H: f32 = 40.0
+
+fn angio_id() -> ui.Id { body_id().child("angio") }
+
+fn angio_field_id() -> ui.Id { angio_id().child("field") }
+
+fn angio_body_id() -> ui.Id { angio_id().child("body") }
+
+fn angio_clear_id() -> ui.Id { angio_id().child("links").child("clear") }
+
+fn step_link_id(i: u64) -> ui.Id { angio_body_id().child("all").child("step-$i").child("side").child("open") }
+
+fn draw_angio(s: State, mut v: ui.View<Msg>, area: Area) {
+    let t = s.theme
+    let w = area.w - 2.0 * area.pad
+    draw_title(mut v, t, area.pad, .Angio, tr(s.lang, .Angio)) { mut v => v.space() }
+    let (choices, more) = angio_choices(s)
+    let count = choices.len()
+    let at = std.num.min(s.angio.at, if count == 0 { 0 } else { count - 1 })
+    let field_w = std.f32.min(w, 720.0)
+    v.col("angio", ui.Box { h: .Fill, pad: ui.Insets.xy(area.pad, 0.0) }) { mut v =>
+        let ink = if s.angio.text == "" { t.muted } else { t.ink }
+        let style = v.style(ui.Style { color: .Some(ink), caret_ink: .Some(t.ink), ..control_style(t, angio_field_id()) })
+        v.field("field", say_angio(s.lang, .Hint), s.angio.text, ui.FieldSpec { w: .Fixed(field_w), h: .Fixed(CONTROL_H + 4.0), style }) { move text => Msg.Angio(.Write(move text)) }
+        v.on_input { move e => angio_field_input(e, s, choices, at) }
+        v.spacer("gap", .Fill, .Fixed(12.0))
+        let height = std.f32.max(area.h - TITLE_TOP - TITLE_H - TITLE_GAP - CONTROL_H - 4.0 - 12.0, 0.0)
+        if s.angio.web.is_some() { draw_trail(s, mut v, t, w, height) } else { draw_angio_choices(s, mut v, t, choices, more, at, field_w, height) }
+    }
+}
+
+// Elegir.
+
+fn angio_field_input(e: ui.InputEvent, s: State, choices: Vec<AngioChoice>, at: u64) -> ui.Reply<Msg> {
+    let count = choices.len()
+    match e.kind {
+        .Focus => return if s.typing { .Pass } else { .Send(Msg.Typing(true)) },
+        .Blur => return if s.typing { .Send(Msg.Typing(false)) } else { .Pass },
+        .Key { key: .Enter, .. } => if s.angio.web.is_some() { return .Send(Msg.Focus(angio_body_id())) } else if count > 0 { return .Send(Msg.Angio(.Trace(choices[at].address.clone(), .Keys))) },
+        .Key { key: .Escape, .. } => if s.angio.text != "" { return .Send(Msg.Angio(.Clear)) },
+        .Key { key: .Home | .End, .. } => return .Pass,
+        _ => (),
+    }
+    if s.angio.web is .None && count > 0 && key_target(e.kind, at, count, 10) is .Some(to) { return .Send(Msg.Angio(.At(to))) }
+    key_input(e, angio_field_id(), .None)
+}
+
+fn draw_angio_choices(s: State, mut v: ui.View<Msg>, t: Theme, choices: Vec<AngioChoice>, more: bool, at: u64, w: f32, height: f32) {
+    if s.first_time(.Inlets) { return paragraph(mut v, "loading", fill(tr(s.lang, .Loading), [tr(s.lang, .Angio)]), w, t.faces.text, t.muted) }
+    if s.angio.list.items.len() == 0 && s.angio.list.error is .None { paragraph(mut v, "none", say_angio(s.lang, .NoInlets), w, t.faces.text, t.muted) }
+    // Lo que no se ha podido leer: puede haber más direcciones que estas.
+    let unread = s.angio.failed.clone()
+    if s.angio.list.error is .Some(e) && s.outage() is .None { unread = [e.clone()] }
+    for i in 0..unread.len() { paragraph(mut v, "unread-$i", message(s.lang, unread[i]), w, t.faces.text, t.mid) }
+    let count = choices.len()
+    let shown = std.f32.max(std.f32.min(count.to_f32() * FOUND_H, height - (unread.len() + if more { 1u64 } else { 0 }).to_f32() * 40.0), 0.0)
+    let scroll = clamp_scroll(reveal(at, FOUND_H, 0.0, shown), count, FOUND_H, shown)
+    let window = list_window(count, FOUND_H, scroll, shown)
+    v.list("results", ui.Box { w: .Fixed(w), h: .Fixed(shown), style: v.style(ui.Style { clip_children: true }) }, window) { mut v =>
+        for i in window.first..window.end {
+            let c = choices[i]
+            let id = angio_id().child("results").child("choice-$i")
+            // Pegadas unas a otras no dejan sitio al marco de `ui`.
+            let look = ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: 3.0, hover_bg: .Some(t.sur), border_w: 2.0, border: .Some(ui.Color.clear()), pressed_border: .Some(t.muted), focus_for: id }
+            if i == at { look.bg = .Some(t.sur) }
+            v.row("choice-$i", ui.Box { h: .Fixed(FOUND_H), align: .Center, style: v.style(look) }) { mut v =>
+                v.on_click(Msg.Angio(.Trace(c.address.clone(), .Mouse)))
+                v.describe(if i == at { ui.SELECTED } else { 0 }, "")
+                let room = w - 28.0 - GAP
+                let place = fit(mut v, clean(c.place), t.font(TEXT_PT), room * 0.5)
+                let place_w = text_width(mut v, place, t.font(TEXT_PT))
+                cell(mut v, "title", clean(c.title), room - place_w, t.font(TEXT_PT), t.ink, .Left)
+                v.spacer("between", .Fixed(GAP), .Fixed(0.0))
+                cell(mut v, "place", place, place_w, t.font(TEXT_PT), t.muted, .Right)
+            }
+            v.on_input { move e => angio_choice_input(e, id, c.address, at, count) }
+        }
+    }
+    if more { paragraph(mut v, "more", say_angio(s.lang, .More), w, t.faces.text, t.muted) }
+}
+
+/// Intro elige. La rueda mueve la señal, que arrastra la lista.
+fn angio_choice_input(e: ui.InputEvent, id: ui.Id, address: str, at: u64, count: u64) -> ui.Reply<Msg> {
+    let .Wheel { dy, .. } = e.kind else { return key_input(e, id, .Some(Msg.Angio(.Trace(address.clone(), .Keys)))) }
+    let to = if dy > 0.0 { std.num.min(at + 3, count - 1) } else if at < 3 { 0 } else { at - 3 }
+    if to == at { .Take } else { .Send(Msg.Angio(.At(to))) }
+}
+
+// El recorrido.
+
+/// Un paso ya repartido en renglones, y dónde empieza.
+struct StepPiece {
+    step: TraceStep,
+    /// Los renglones de cada valor y de cada nota.
+    values: Vec<Vec<str>>,
+    notes: Vec<Vec<str>>,
+    y: f32,
+    h: f32,
+}
+
+/// Lo que mide la columna de los nombres, igual en todos los pasos.
+fn step_names(mut v: ui.View<Msg>, t: Theme, trail: Trail, w: f32) -> f32 {
+    let out: f32 = 0.0
+    for s in trail.steps { for f in s.facts { out = std.f32.max(out, text_width(mut v, clean(f.name), t.font(TEXT_PT))) } }
+    std.f32.min(out, w * 0.45) + FIELD_SPACE
+}
+
+fn step_pieces(s: State, mut v: ui.View<Msg>, trail: Trail, w: f32, names: f32, top: f32) -> Vec<StepPiece> {
+    let t = s.theme
+    let out: Vec<StepPiece> = Vec.new()
+    let y = top
+    for step in trail.steps {
+        let h = STEP_BOX
+        let values: Vec<Vec<str>> = Vec.new()
+        for f in step.facts {
+            let lines: Vec<str> = Vec.new()
+            for part in std.text.split(f.value, "\n") { lines.append_move(break_text(mut v, shorten(clean(part), MAX_VALUE), w - names, t.mono(SMALL_PT))) }
+            h += lines.len().to_f32() * LINE_H + FIELD_GAP
+            values.push(lines)
+        }
+        let notes: Vec<Vec<str>> = Vec.new()
+        for n in step.notes {
+            let lines = break_text(mut v, shorten(clean(n.text), MAX_MESSAGE), w - seal_width(mut v, s) - 10.0, t.font(TEXT_PT))
+            h += lines.len().to_f32() * LINE_H + 8.0
+            notes.push(lines)
+        }
+        if step.opens.is_some() { h += LINK_H }
+        h += STEP_BOTTOM
+        out.push(StepPiece { step: step.clone(), values, notes, y, h })
+        y += h
+    }
+    out
+}
+
+/// Cómo acaba, y si es para mal.
+fn verdict(s: State, trail: Trail) -> (str, Health) {
+    if trail.answers_itself && trail.stop() is .None { return (say_angio(s.lang, .AnswersItself), .Healthy) }
+    let .Some(stop) = trail.stop() else { return (say_angio(s.lang, .Reaches), .Healthy) }
+    let at = clean(stop.title)
+    if stop.state != .Cut { return (fill(say_angio(s.lang, .UnsureIn), [at]), .Rolling) }
+    if trail.lost > 0 { return (fill(say_angio(s.lang, .LosesIn), ["${trail.lost}", at]), .Broken) }
+    (fill(say_angio(s.lang, .CutIn), [at]), .Broken)
+}
+
+/// Lo que se dice cuando no hay recorrido: que se está leyendo, que no la atiende nadie o por qué no se sabe.
+fn no_trail(s: State, w: WebAddress) -> Vec<str> {
+    if s.angio.error is .Some(e) { return [message(s.lang, e)] }
+    if s.angio.list.last_ok == 0 { return [if s.angio.list.error is .Some(e) { message(s.lang, e) } else { say_angio(s.lang, .Reading) }] }
+    if s.angio.hit.is_some() { return [say_angio(s.lang, .Reading)] }
+    let out: Vec<str> = [fill(say_angio(s.lang, .Nobody), [clean(w.text())])]
+    let paths = paths_of_host(s.angio.list.items, w.host)
+    if paths.len() > 0 { out.push(fill(say_angio(s.lang, .NobodyHere), [shorten(clean(std.text.join(paths, ", ")), MAX_MESSAGE)])) }
+    // Con algo sin leer, puede que sí la atienda alguien.
+    for e in s.angio.failed { out.push(message(s.lang, e)) }
+    out
+}
+
+fn draw_trail(s: State, mut v: ui.View<Msg>, t: Theme, w: f32, height: f32) {
+    let .Some(web) = s.angio.web else { return }
+    let font = t.font(TEXT_PT)
+    v.row("links", ui.Box { h: .Fixed(28.0), align: .Center }) { mut v =>
+        let text = say_angio(s.lang, .SeeAll)
+        link(mut v, "clear", text, font, text_width(mut v, text, font), t.muted, ui.Style { radius: 3.0, focus_for: angio_clear_id() }, Msg.Angio(.Clear))
+        v.on_input { move e => key_input(e, angio_clear_id(), .Some(Msg.Angio(.Clear))) }
+    }
+    // Por debajo queda sitio para el marco del foco.
+    let view = std.f32.max(height - 28.0 - 6.0, 0.0)
+    let quiet = v.style(ui.Style { font, color: .Some(t.muted) })
+    let plain = v.style(ui.Style { font, color: .Some(t.ink) })
+    let .Some(trail) = s.angio.trail else {
+        let lines: Vec<str> = Vec.new()
+        for text in no_trail(s, web) { lines.append_move(break_text(mut v, text, w, font)) }
+        v.col("body", ui.Box { h: .Fixed(view), style: v.style(ui.Style { focus_for: angio_body_id() }) }) { mut v =>
+            v.spacer("above", .Fill, .Fixed(10.0))
+            for i in 0..lines.len() { v.text_box("line-$i", lines[i], .Fixed(w), .Fixed(LINE_H), plain) }
+        }
+        v.on_input { move e => angio_input(e, 0.0, 0.0, view) }
+        return
+    }
+    let inner = w - STEP_BOX - STEP_GAP
+    let names = step_names(mut v, t, trail, inner)
+    let notes: Vec<str> = if s.angio.error is .Some(e) && s.outage() is .None { break_text(mut v, "${message(s.lang, e)} ${say_angio(s.lang, .OldReading)}", w, font) } else { Vec.new() }
+    let top = VERDICT_H + notes.len().to_f32() * LINE_H + 4.0
+    let pieces = step_pieces(s, mut v, trail, inner, names, top)
+    let last = pieces[pieces.len() - 1]
+    let foot = break_text(mut v, say_angio(s.lang, .Scope), std.f32.min(w, 900.0), t.font(SMALL_PT))
+    let all = last.y + last.h + 6.0 + foot.len().to_f32() * PROOF_H + 16.0
+    let end = std.f32.max(all - view, 0.0)
+    let scroll = std.f32.clamp(s.angio.scroll, 0.0, end)
+    let at = ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - scroll, sticky: .None, count: 1 }
+    let (text, health) = verdict(s, trail)
+    v.list("body", ui.Box { h: .Fixed(view), style: v.style(ui.Style { clip_children: true, focus_for: angio_body_id() }) }, at) { mut v =>
+        v.stack("all", ui.Box { h: .Fixed(std.f32.max(all, view)) }) { mut v =>
+            v.row("verdict", ui.Box { h: .Fixed(VERDICT_H), align: .Center }) { mut v =>
+                draw_status(mut v, t, "status", health)
+                v.spacer("gap", .Fixed(9.0), .Fixed(0.0))
+                cell(mut v, "text", text, w - 25.0, t.strong(TITLE_PT * 0.8), if health == .Healthy { t.ink } else { t.status(health) }, .Left)
+            }
+            for i in 0..notes.len() { v.col("note-$i", ui.Box { pad: ui.Insets { left: 0.0, top: VERDICT_H + i.to_f32() * LINE_H, right: 0.0, bottom: 0.0 } }) { mut v => v.text_box("text", notes[i], .Fixed(w), .Fixed(LINE_H), quiet) } }
+            for i in 0..pieces.len() {
+                let p = pieces[i]
+                // Lo que no se ve no se declara.
+                if p.y + p.h < scroll || p.y > scroll + view { continue }
+                v.row("step-$i", ui.Box { h: .Fixed(p.y + p.h), gap: STEP_GAP, pad: ui.Insets { left: 0.0, top: p.y, right: 0.0, bottom: 0.0 } }) { mut v => draw_step(s, mut v, t, pieces, i, inner, names) }
+            }
+            for i in 0..foot.len() {
+                let y = last.y + last.h + 6.0 + i.to_f32() * PROOF_H
+                v.col("foot-$i", ui.Box { pad: ui.Insets { left: 0.0, top: y, right: 0.0, bottom: 0.0 } }) { mut v => v.text_box("text", foot[i], .Fixed(w), .Fixed(PROOF_H), v.style(ui.Style { font: t.font(SMALL_PT), color: .Some(t.muted) })) }
+            }
+        }
+    }
+    v.on_input { move e => angio_input(e, scroll, end, view) }
+}
+
+/// El número, la línea que baja al siguiente y lo que se sabe del paso.
+fn draw_step(s: State, mut v: ui.View<Msg>, t: Theme, pieces: Vec<StepPiece>, i: u64, w: f32, names: f32) {
+    let p = pieces[i]
+    let off = p.step.state == .Unreached
+    v.col("rail", ui.Box { w: .Fixed(STEP_BOX) }) { mut v =>
+        let fill_ink = if off { t.sur } else { t.blood }
+        let ink = if off { t.muted } else { ui.Color.from_rgb(0xffffff, 1.0) }
+        v.row("box", ui.Box { w: .Fixed(STEP_BOX), h: .Fixed(STEP_BOX), align: .Center, style: v.style(ui.Style { bg: .Some(fill_ink), radius: 3.0 }) }) { mut v =>
+            cell(mut v, "number", "${i + 1}", STEP_BOX, t.strong(TEXT_PT), ink, .Center)
+        }
+        if i + 1 < pieces.len() {
+            // Tras el corte, la línea sigue apagada y fina: por ahí no pasa nada.
+            let through = p.step.state != .Cut && !off
+            let line = if through { 6.0 } else { 2.0 }
+            v.row("line", ui.Box { h: .Fixed(p.h - STEP_BOX), pad: ui.Insets { left: (STEP_BOX - line) / 2.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.rect("ink", ui.Box { w: .Fixed(line), h: .Fill, style: v.style(ui.Style { bg: .Some(if through { t.vein(.Ready) } else { t.line }) }) })
+            }
+        }
+    }
+    v.col("side", ui.Box { w: .Fixed(w) }) { mut v =>
+        v.row("title", ui.Box { h: .Fixed(STEP_BOX), align: .Center }) { mut v =>
+            let health: Option<Health> = match p.step.state { .Passed => .Some(.Healthy), .Doubtful => .Some(.Rolling), .Cut => .Some(.Broken), .Unreached => .None }
+            let title = fit(mut v, clean(p.step.title), t.strong(TEXT_PT), w - 25.0)
+            cell(mut v, "text", title, text_width(mut v, title, t.strong(TEXT_PT)), t.strong(TEXT_PT), if off { t.muted } else { t.ink }, .Left)
+            if health is .Some(h) {
+                v.spacer("gap", .Fixed(9.0), .Fixed(0.0))
+                draw_status(mut v, t, "status", h)
+            }
+        }
+        for k in 0..p.step.facts.len() {
+            let f = p.step.facts[k]
+            let lines = p.values[k]
+            v.row("fact-$k", ui.Box { h: .Fixed(lines.len().to_f32() * LINE_H + FIELD_GAP) }) { mut v =>
+                cell(mut v, "name", clean(f.name), names - FIELD_SPACE, t.font(TEXT_PT), t.muted, .Left)
+                v.spacer("gap", .Fixed(FIELD_SPACE), .Fixed(0.0))
+                let look = v.style(ui.Style { font: t.mono(SMALL_PT), color: .Some(if f.tone is .Some(.Healthy) { t.ink } else { tone_ink(t, f.tone) }) })
+                v.col("value", ui.Box {}) { mut v => for n in 0..lines.len() { v.text_box("line-$n", lines[n], .Fixed(w - names), .Fixed(LINE_H), look) } }
+            }
+        }
+        let side = seal_width(mut v, s)
+        for k in 0..p.step.notes.len() {
+            let lines = p.notes[k]
+            let look = v.style(ui.Style { font: t.font(TEXT_PT), color: .Some(t.ink) })
+            v.row("note-$k", ui.Box { h: .Fixed(lines.len().to_f32() * LINE_H + 8.0), gap: 10.0, pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.col("seal", ui.Box { w: .Fixed(side) }) { mut v => draw_seal(mut v, t, p.step.notes[k].seal, seal_word(s.lang, p.step.notes[k].seal), side) }
+                v.col("said", ui.Box {}) { mut v => for n in 0..lines.len() { v.text_box("line-$n", lines[n], .Fixed(w - side - 10.0), .Fixed(LINE_H), look) } }
+            }
+        }
+        if p.step.opens is .Some(route) && route is .Detail { name, .. } {
+            let font = t.font(TEXT_PT)
+            let text = fit(mut v, fill(say_angio(s.lang, .OpenIt), [clean(name)]), font, w)
+            let id = step_link_id(i)
+            v.spacer("above", .Fill, .Fixed(5.0))
+            link(mut v, "open", text, font, text_width(mut v, text, font), t.ink, ui.Style { radius: 3.0, focus_for: id }, Msg.Go(route.clone(), .Mouse))
+            v.on_input { move e => key_input(e, id, .Some(Msg.Go(route.clone(), .Keys))) }
+        }
+    }
+}
+
+/// La rueda y las teclas de moverse. Escape vuelve a las direcciones.
+fn angio_input(e: ui.InputEvent, scroll: f32, end: f32, view: f32) -> ui.Reply<Msg> {
+    let to = match e.kind {
+        .Wheel { dy, .. } => scroll + dy,
+        .Key { key: .Escape, .. } => return .Send(Msg.Angio(.Clear)),
+        .Key { key: .Down, .. } => scroll + 2.0 * LINE_H,
+        .Key { key: .Up, .. } => scroll - 2.0 * LINE_H,
+        .Key { key: .PageDown, .. } => scroll + view - LINE_H,
+        .Key { key: .PageUp, .. } => scroll - view + LINE_H,
+        .Key { key: .Home, .. } => 0.0,
+        .Key { key: .End, .. } => end,
+        _ => return key_input(e, angio_body_id(), .None),
+    }
+    let y = std.f32.clamp(to, 0.0, end)
+    if y == scroll { if e.kind is .Wheel { .. } { .Pass } else { .Take } } else { .Send(Msg.Angio(.Scroll(y))) }
+}

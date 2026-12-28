@@ -1,0 +1,75 @@
+/// Lo que se lee en Angio, en español y en inglés. Es como `text.blood`, aparte porque solo sale ahí.
+namespace venule
+
+@derive(Copy, Eq, std.arena.Ordinal)
+enum AngioText {
+    // La pantalla.
+    Hint, TraceThis, InletIn, More, Nobody, NobodyHere, NoInlets, SeeAll, Reading, OldReading, OpenIt, Scope, TraceIt,
+    // El resultado.
+    Reaches, AnswersItself, CutIn, UnsureIn, LosesIn,
+    // Los datos.
+    ForTheRest, Ends, PodsThatMatch, LabelsOf, Ready, ReadyCount, TheRest,
+    // Las conclusiones.
+    NoBackend, NoParent, Missing, NobodyServes, Demands, Pattern, Rivals, NoAddress, NoTls, NotAService, Outside, NoDoor, NoEnds, NoEndsYet,
+    SelectsNobody, NoneReady, OnlyReady, UnreadyToo, NoNamedPort, SomeNamedPort, OtherPort,
+}
+
+/// Un texto en los dos idiomas. Así no puede faltar en uno: no compila.
+fn both_angio(key: AngioText) -> (str, str) {
+    match key {
+        .Hint => ("Una dirección, como tienda.com/pagos", "An address, like shop.com/checkout"),
+        .TraceThis => ("Trazar {0}", "Trace {0}"),
+        .InletIn => ("{0} en {1}", "{0} in {1}"),
+        .More => ("Hay más: escribe más letras.", "There are more: type more letters."),
+        .Nobody => ("Ningún Ingress ni HTTPRoute atiende {0}.", "No Ingress or HTTPRoute serves {0}."),
+        .NobodyHere => ("En ese host solo se atienden estas rutas: {0}", "On that host only these paths are served: {0}"),
+        .NoInlets => ("Este clúster no tiene ningún Ingress ni HTTPRoute.", "This cluster has no Ingress or HTTPRoute."),
+        .SeeAll => ("Ver todas las direcciones", "See all addresses"),
+        .Reading => ("Siguiendo la dirección…", "Following the address…"),
+        .OldReading => ("Lo de abajo es de la lectura anterior.", "What is below is from the previous reading."),
+        .OpenIt => ("Abrir {0}", "Open {0}"),
+        .Scope => ("Es lo que dice la configuración del clúster: no se ha enviado ninguna petición. No se miran el DNS, los certificados ni las NetworkPolicies.", "This is what the cluster configuration says: no request has been sent. DNS, certificates and NetworkPolicies are not checked."),
+        .TraceIt => ("Angio: {0}", "Angio: {0}"),
+
+        .Reaches => ("Llega", "It arrives"),
+        .AnswersItself => ("Contesta la propia entrada, con una redirección", "The entry itself answers, with a redirect"),
+        .CutIn => ("Cortado en {0}", "Cut at {0}"),
+        .UnsureIn => ("Sin confirmar en {0}", "Not confirmed at {0}"),
+        .LosesIn => ("El {0} % se pierde en {1}", "{0}% is lost at {1}"),
+
+        .ForTheRest => ("lo que no atiende nadie más", "whatever nobody else serves"),
+        .Ends => ("{0} listas, {1} no listas", "{0} ready, {1} not ready"),
+        .PodsThatMatch => ("Pods que coinciden", "Matching pods"),
+        .LabelsOf => ("{0}, etiquetas", "{0}, labels"),
+        .Ready => ("Listos", "Ready"),
+        .ReadyCount => ("{0} de {1}", "{0} of {1}"),
+        .TheRest => ("Los demás", "The rest"),
+
+        .NoBackend => ("No dice a dónde enviar la petición.", "It does not say where to send the request."),
+        .NoParent => ("La ruta no cuelga de ningún Gateway: por ella no entra nada.", "The route is not attached to any Gateway: nothing comes in through it."),
+        .Missing => ("No existe {0} en {1}.", "{0} does not exist in {1}."),
+        .NobodyServes => ("Ningún controlador ha dicho aún que lo atienda.", "No controller has said yet that it serves it."),
+        .Demands => ("Pide además un método, una cabecera o un parámetro: solo pasa lo que lo cumpla.", "It also requires a method, a header or a parameter: only requests that match get through."),
+        .Pattern => ("La ruta es una expresión regular. Se ha supuesto que vale por cómo empieza.", "The path is a regular expression. It is assumed to match because of how it starts."),
+        .Rivals => ("{0} pide lo mismo: cuál gana lo decide quien los atiende.", "{0} asks for the same: which one wins is up to whoever serves them."),
+        .NoAddress => ("Aún no tiene dirección: puede que nadie atienda este Ingress.", "It has no address yet: maybe nobody serves this Ingress."),
+        .NoTls => ("No declara TLS para este host: con https se verá el certificado por defecto, si hay uno.", "It declares no TLS for this host: over https the default certificate is shown, if there is one."),
+        .NotAService => ("No es un Service: a partir de aquí no se puede seguir.", "It is not a Service: it cannot be followed from here."),
+        .Outside => ("Lleva fuera del clúster: a partir de aquí no se puede seguir.", "It leads outside the cluster: it cannot be followed from here."),
+        .NoDoor => ("El Service no tiene el puerto {0} que se le pide.", "The Service does not have the port {0} it is asked for."),
+        .NoEnds => ("No tiene ninguna dirección detrás.", "There is no address behind it."),
+        .NoEndsYet => ("Hay pods listos, pero su EndpointSlice no tiene ninguna dirección lista.", "There are ready pods, but its EndpointSlice has no ready address."),
+        .SelectsNobody => ("Su selector no elige ningún pod.", "Its selector matches no pod."),
+        .NoneReady => ("Ninguno está listo, y Kubernetes no les envía nada.", "None is ready, and Kubernetes sends them nothing."),
+        .OnlyReady => ("Todo va a los que están listos.", "Everything goes to the ready ones."),
+        .UnreadyToo => ("Ninguno está listo, pero el Service les envía igual (publishNotReadyAddresses).", "None is ready, but the Service sends to them anyway (publishNotReadyAddresses)."),
+        .NoNamedPort => ("Ningún contenedor de sus pods llama {0} a un puerto.", "No container in its pods names a port {0}."),
+        .SomeNamedPort => ("Solo {1} de {2} pods tienen un puerto llamado {0}.", "Only {1} of {2} pods have a port named {0}."),
+        .OtherPort => ("Los pods declaran otros puertos, no el {0}. containerPort es informativo: el proceso puede escuchar en él sin decirlo.", "The pods declare other ports, not {0}. containerPort is informational: the process may listen on it without saying so."),
+    }
+}
+
+fn say_angio(lang: Lang, key: AngioText) -> str {
+    let (es, en) = both_angio(key)
+    if lang == .Es { es } else { en }
+}

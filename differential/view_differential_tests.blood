@@ -1,0 +1,164 @@
+/// Tests de Diferencial en pantalla: qué dos pods se eligen, qué se pide y lo que se ve.
+namespace venule
+
+fn aged(name: str, reason: str, created_at: i64) -> PodDetail {
+    let p = pod(name, reason)
+    p.row.created_at = created_at
+    p
+}
+
+fn paired(pods: Vec<PodDetail>, t: DifferentialTab) -> str {
+    let (good, bad) = pair_for(pods, t)
+    "$good $bad"
+}
+
+/// Tres pods, con la pestaña abierta y la pareja `pod-c` y la rota ya leída.
+fn compared() -> State {
+    let s = three_pods()
+    let jobs = std.sync.Channel.new<Job>(4)
+    show_tab(mut s, .Differential, jobs)
+    let asked = queued(jobs)
+    std.sync.Channel.release(move jobs)
+    assert asked == "diferencial pod-c $CRASH"
+    let good = side("pod-c", "1", SPEC, FINE)
+    let bad = looping(r#""reason":"OOMKilled","exitCode":137"#)
+    bad.detail.row.name = CRASH
+    apply_reply(mut s, Reply.ContrastReady { request: 1, good: "pod-c", bad: CRASH, contrast: .Some(contrast_of(.Some(good), bad)) })
+    s
+}
+
+test "the newest broken pod is compared with the ready one that has lasted longest" {
+    let pods: Vec<PodDetail> = [aged("v", "CrashLoopBackOff", 10), aged("n", "Error", 20), aged("w", "ContainerCreating", 90), aged("b", "", 30), aged("a", "", 5)]
+    assert paired(pods, DifferentialTab {}) == "a n"
+    // Se queda la pareja que haya mientras siga igual, aunque aparezca otro.
+    assert paired(pods, DifferentialTab { good: "b", bad: "v" }) == "b v"
+    // Uno que ya está listo deja de ser el roto, salvo si se ha elegido a mano.
+    assert paired(pods, DifferentialTab { good: "a", bad: "b" }) == "a n"
+    assert paired(pods, DifferentialTab { good: "a", bad: "b", bad_picked: true }) == "a b"
+    assert paired(pods, DifferentialTab { bad: "a", bad_picked: true }) == "b a"
+    // Sin rotos, el que aún arranca; y uno que se cierra no.
+    assert paired([aged("w", "ContainerCreating", 1), aged("t", "Terminating", 2)], DifferentialTab {}) == " w"
+    assert paired([aged("a", "", 1)], DifferentialTab {}) == "a "
+    assert paired(Vec.new(), DifferentialTab { good: "a", bad: "b", good_picked: true, bad_picked: true }) == " "
+}
+
+test "the tab says what happens, its proof and what differs" {
+    let x = screen(compared(), WIDEST, 900.0)
+    let text = x.texts()
+    assert text.contains("Comparar\npod-c\ncon\n") && text.contains("\nVer también lo igual (")
+    assert text.contains("Comprobado\nEl kernel cerró app por falta de memoria. Su límite es 512Mi.\napp, lastState: OOMKilled, exit 137\napp, resources.limits.memory: 512Mi")
+    assert text.contains("Comprobado\nA los dos se les pide lo mismo.")
+    assert text.contains("Lo que se les pide\n✓\n") && text.contains("Sin diferencias.")
+    assert text.contains("Cómo están") && text.contains("restartCount\n0\n4") && text.contains("lastState\nno está\nOOMKilled, exit 137")
+    assert !text.contains("resources.limits.memory\n512Mi\n512Mi")
+    x.input(.Focus { id: diff_equal_id() })
+    x.input(.Key { key: .Space })
+    assert x.log.s.detail.differential.equal && x.texts().contains("resources.limits.memory\n512Mi\n512Mi")
+}
+
+test "loading, failing, all fine and nobody to compare with are told apart" {
+    let s = opened()
+    on_tab(mut s, .Differential)
+    assert screen(s.clone(), 1280.0, 800.0).texts().contains("Leyendo los dos pods…")
+    let calm = with_map([pod("a", "")], 0)
+    on_tab(mut calm, .Differential)
+    assert screen(calm, 1280.0, 800.0).texts().contains("Todos los pods están listos.")
+    let empty = with_map(Vec.new(), 0)
+    on_tab(mut empty, .Differential)
+    assert screen(empty, 1280.0, 800.0).texts().contains("Esta carga no tiene pods.")
+    let t = three_pods()
+    on_tab(mut t, .Differential)
+    // La respuesta de otra pareja, o de otra carga, no es para esta.
+    apply_reply(mut t, Reply.ContrastFailed { request: 1, good: "x", bad: CRASH, error: .BadData })
+    apply_reply(mut t, Reply.ContrastFailed { request: 9, good: "pod-c", bad: CRASH, error: .BadData })
+    assert t.detail.differential.error is .None && t.detail.differential.pending
+    apply_reply(mut t, Reply.ContrastFailed { request: 1, good: "pod-c", bad: CRASH, error: KubeError.Forbidden { list: .Pods } })
+    assert screen(t, 1280.0, 800.0).texts().contains("No tienes permiso para ver Pods.")
+    let alone = with_map([pod("a", "Error")], 0)
+    on_tab(mut alone, .Differential)
+    apply_reply(mut alone, Reply.ContrastReady { request: 1, good: "", bad: "a", contrast: .Some(contrast_of(.None, looping(r#""reason":"Error","exitCode":1"#))) })
+    let text = screen(alone, 1280.0, 800.0).texts()
+    assert text.contains("ninguno listo") && text.contains("app se cierra con error") && text.contains("No hay ningún pod listo con el que comparar.") && !text.contains("Cómo están")
+}
+
+test "a pod that is gone when it is read is not asked for again until the map is newer" {
+    let s = three_pods()
+    let jobs = std.sync.Channel.new<Job>(4)
+    show_tab(mut s, .Differential, jobs)
+    let _ = queued(jobs)
+    apply_reply(mut s, Reply.ContrastReady { request: 1, good: "pod-c", bad: CRASH, contrast: .None })
+    ask_differential(mut s, jobs)
+    assert queued(jobs) == ""
+    s.detail.graph_at += 5
+    ask_differential(mut s, jobs)
+    assert queued(jobs).starts_with("diferencial pod-c ")
+    std.sync.Channel.release(move jobs)
+}
+
+test "either pod can be changed with the keyboard, and picking the other one swaps them" {
+    let x = screen(compared(), 1280.0, 800.0)
+    x.input(.Focus { id: diff_pod_id(.Bad) })
+    x.input(.Key { key: .Enter })
+    assert x.texts().contains("$CRASH, CrashLoopBackOff\npod-b, ImagePullBackOff\npod-c, Ready")
+    x.input(.Key { key: .Down })
+    x.input(.Key { key: .Enter })
+    assert x.log.s.detail.differential.bad == "pod-b" && x.log.s.detail.differential.bad_picked && x.log.s.detail.differential.contrast is .None
+    let s = compared()
+    pick_pod(mut s, .Bad, "pod-c")
+    assert s.compared(.Bad) == "pod-c" && s.compared(.Good) == CRASH
+    // Escape cierra el desplegable, y no la carga.
+    let y = screen(compared(), 1280.0, 800.0)
+    y.input(.Focus { id: diff_pod_id(.Good) })
+    y.input(.Key { key: .Enter })
+    y.input(.Key { key: .Escape })
+    assert y.log.s.detail.differential.menu is .None && y.log.s.route is .Detail { .. }
+}
+
+test "nothing runs over the edge in a narrow window, and the page scrolls" {
+    for w in [640.0f32, 900.0] {
+        let s = compared()
+        s.detail.differential.equal = true
+        let x = screen(s, w, 480.0)
+        for id in [diff_pod_id(.Good), diff_pod_id(.Bad), diff_equal_id()] {
+            let .Some(r) = x.w.rect_of(id) else { assert false; return }
+            assert r.x + r.w <= w
+        }
+        x.input(.Focus { id: diff_body_id() })
+        x.input(.Key { key: .End })
+        assert x.log.s.detail.differential.scroll > 0.0
+        assert x.texts().contains("imageID")
+        x.input(.Key { key: .Home })
+        assert x.log.s.detail.differential.scroll == 0.0
+    }
+}
+
+test "the panel of a pod that is not ready leads to its comparison" {
+    let x = screen(with_events(three_pods(), "pod-b", Vec.new()), 1280.0, 900.0)
+    x.input(.Focus { id: action_id("compare") })
+    x.input(.Key { key: .Enter })
+    assert at_place(x.log.s) == "Deployment pagos-api Diferencial" && x.log.s.compared(.Bad) == "pod-b"
+    assert !screen(with_events(three_pods(), "pod-c", Vec.new()), 1280.0, 900.0).texts().contains("Diferencial\nCondiciones")
+    assert screen(with_events(three_pods(), "pod-c", Vec.new()), 1280.0, 900.0).w.rect_of(action_id("compare")) is .None
+}
+
+test "with every pod ready two of them can still be compared, and a far one is seen on opening" {
+    let s = with_map([aged("pagos-${100 + i}", "", i.to_i64()) for i in 0..60u64], 0)
+    on_tab(mut s, .Differential)
+    let x = screen(s, 1280.0, 800.0)
+    assert x.texts().contains("con\nelige un pod")
+    x.input(.Focus { id: diff_pod_id(.Bad) })
+    x.input(.Key { key: .Enter })
+    x.input(.Key { key: .Down })
+    x.input(.Key { key: .Enter })
+    assert x.log.s.compared(.Bad) == "pagos-101" && x.log.s.compared(.Good) == "pagos-100"
+    let far = x.log.s.clone()
+    pick_pod(mut far, .Bad, "pagos-150")
+    let y = screen(far, 1280.0, 800.0)
+    y.input(.Focus { id: diff_pod_id(.Bad) })
+    y.input(.Key { key: .Enter })
+    let .Some(r) = y.w.rect_of(diff_option_id("pagos-150")) else { assert false; return }
+    assert r.y > 0.0 && r.y + r.h < 800.0
+    y.input(.Key { key: .Up })
+    y.input(.Key { key: .Enter })
+    assert y.log.s.compared(.Bad) == "pagos-149"
+}

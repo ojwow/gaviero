@@ -1,0 +1,320 @@
+/// El recorrido de una dirección, paso a paso, y dónde se corta. Función pura.
+///
+/// Solo mira lo que dice la configuración: Venule no envía ninguna petición. Un paso está cortado cuando los datos lo
+/// demuestran; si apuntan a ello y no lo prueban, queda sin confirmar.
+namespace venule
+
+@derive(Copy, Eq)
+enum StepState {
+    Passed,
+    /// Puede que no pase: los datos no bastan.
+    Doubtful,
+    Cut,
+    /// Va detrás de donde se corta.
+    Unreached,
+}
+
+struct StepFact {
+    /// Con los nombres de la API, si es de ella.
+    name: str,
+    value: str,
+    tone: Option<Health> = .None,
+}
+
+struct StepNote {
+    seal: Seal,
+    text: str,
+}
+
+struct TraceStep {
+    title: str,
+    state: StepState = .Passed,
+    facts: Vec<StepFact> = Vec.new(),
+    notes: Vec<StepNote> = Vec.new(),
+    /// La carga a la que lleva.
+    opens: Option<Route> = .None,
+}
+
+struct Trail {
+    steps: Vec<TraceStep> = Vec.new(),
+    /// Parte de lo que llega va a un destino cortado y parte no: el tanto por ciento que se pierde.
+    lost: u32 = 0,
+    /// Contesta la propia entrada, sin llegar a ningún pod.
+    answers_itself: bool = false,
+}
+
+/// Dónde se corta o dónde queda la duda; `.None` si llega.
+fn Trail.stop(t: Trail) -> Option<TraceStep> {
+    for wanted in [StepState.Cut, .Doubtful] { for s in t.steps { if s.state == wanted { return .Some(s.clone()) } } }
+    .None
+}
+
+fn TraceStep.fact(mut s: TraceStep, name: str, value: str) { s.facts.push(StepFact { name: name.clone(), value: if value == "" { "-" } else { value.clone() } }) }
+
+fn TraceStep.toned(mut s: TraceStep, name: str, value: str, tone: Health) { s.facts.push(StepFact { name: name.clone(), value: value.clone(), tone: .Some(tone) }) }
+
+/// Apunta por qué se corta aquí.
+fn TraceStep.cut(mut s: TraceStep, text: str) {
+    s.state = .Cut
+    s.notes.push(StepNote { seal: .Proven, text: text.clone() })
+}
+
+/// Apunta una duda. Lo que ya estaba cortado sigue estándolo.
+fn TraceStep.doubt(mut s: TraceStep, text: str) {
+    if s.state == .Passed { s.state = .Doubtful }
+    s.notes.push(StepNote { seal: .Hint, text: text.clone() })
+}
+
+/// Todo el recorrido. `backings` son los destinos de la regla, y `loads`, las cargas del clúster, para decir cuál es de quién.
+fn trail_of(lang: Lang, w: WebAddress, hit: InletHit, gates: Vec<Gate>, gates_unread: Option<KubeError>, backings: Vec<Backing>, loads: Vec<Workload>) -> Trail {
+    let out = Trail {}
+    if hit.inlet.kind == .HttpRoute { out.steps.push(gate_step(lang, hit.inlet, gates, gates_unread)) }
+    out.steps.push(inlet_step(lang, w, hit))
+    if out.stop() is .Some(s) && s.state == .Cut { return out }
+    let last = out.steps.len() - 1
+    if hit.rule.redirects {
+        out.answers_itself = true
+        return out
+    }
+    let used = [b.clone() for b in backings if b.backend.weight > 0]
+    if used.len() == 0 {
+        out.steps[last].cut(say_angio(lang, .NoBackend))
+        return out
+    }
+    // De varios destinos se enseña el que peor está: es el que hay que mirar.
+    let total: u64 = 0
+    let lost: u64 = 0
+    let shown: Vec<TraceStep> = Vec.new()
+    let worst: u8 = 0
+    let heaviest: u32 = 0
+    for b in used {
+        let steps = backing_steps(lang, b, loads)
+        let level: u8 = 1
+        for s in steps { level = std.num.max(level, if s.state == .Cut { 3 } else if s.state == .Doubtful { 2 } else { 1 }) }
+        total += b.backend.weight.to_u64()
+        if level == 3 { lost += b.backend.weight.to_u64() }
+        if level > worst || (level == worst && b.backend.weight > heaviest) {
+            shown = steps
+            worst = level
+            heaviest = b.backend.weight
+        }
+    }
+    if lost > 0 && lost < total { out.lost = std.num.max(lost * 100 / total, 1).to_u32() }
+    out.steps.append_move(shown)
+    out
+}
+
+fn why_condition(c: Condition) -> str { if c.message == "" { c.reason.clone() } else if c.reason == "" { c.message.clone() } else { "${c.reason}: ${c.message}" } }
+
+/// El Gateway del que cuelga la ruta: el primero que la acepta o, si ninguno, el primero.
+fn chosen_parent(i: Inlet) -> Option<InletParent> {
+    for p in i.parents { if condition_in(p.conditions, "Accepted") is .Some(c) && c.status == "True" { return .Some(p.clone()) } }
+    if i.parents.len() > 0 { .Some(i.parents[0].clone()) } else { .None }
+}
+
+fn gate_step(lang: Lang, i: Inlet, gates: Vec<Gate>, unread: Option<KubeError>) -> TraceStep {
+    let .Some(p) = chosen_parent(i) else {
+        let none = TraceStep { title: "Gateway" }
+        none.cut(say_angio(lang, .NoParent))
+        return none
+    }
+    let out = TraceStep { title: "Gateway/${p.name}" }
+    out.fact("namespace", p.r#namespace)
+    if p.section != "" { out.fact("sectionName", p.section) }
+    let found: Option<Gate> = .None
+    for g in gates { if g.name == p.name && g.r#namespace == p.r#namespace { found = .Some(g.clone()) } }
+    let .Some(g) = found else {
+        if unread is .Some(e) { out.doubt(message(lang, e)) } else { out.cut(fill(say_angio(lang, .Missing), ["Gateway/${p.name}", p.r#namespace.clone()])) }
+        return out
+    }
+    out.fact("gatewayClassName", g.class)
+    out.fact("listeners", std.text.join(g.listeners, "\n"))
+    out.fact("status.addresses", std.text.join(g.addresses, ", "))
+    for name in ["Accepted", "Programmed"] {
+        let .Some(c) = condition_in(g.conditions, name) else { continue }
+        if c.status == "True" { out.toned(name, "True", .Healthy); continue }
+        out.toned(name, c.status, .Broken)
+        // Recién creado, Kubernetes lo pone así hasta que alguien lo atiende.
+        if c.reason == "Pending" || c.status == "Unknown" { out.doubt("${say_angio(lang, .NobodyServes)} ${why_condition(c)}") } else { out.cut("$name: ${why_condition(c)}") }
+        return out
+    }
+    out
+}
+
+fn inlet_step(lang: Lang, w: WebAddress, hit: InletHit) -> TraceStep {
+    let (i, r) = (hit.inlet.clone(), hit.rule.clone())
+    let out = TraceStep { title: i.label() }
+    out.fact("namespace", i.r#namespace)
+    out.fact(if i.kind == .Ingress { "host" } else { "hostnames" }, if r.hosts.len() == 0 { "*" } else { std.text.join(r.hosts, ", ") })
+    out.fact(r.place, if r.fallback { say_angio(lang, .ForTheRest) } else { "${r.path} (${r.match_by.word(i.kind)})" })
+    let to: Vec<str> = Vec.new()
+    for b in r.backends {
+        let name = if b.r#namespace == i.r#namespace { b.name.clone() } else { "${b.r#namespace}/${b.name}" }
+        let kind = if b.kind == "Service" { "" } else { "${b.kind}/" }
+        to.push("$kind$name${if b.port == "" { "" } else { ":${b.port}" }}${if r.backends.len() > 1 { " (weight ${b.weight})" } else { "" }}")
+    }
+    out.fact(if i.kind == .Ingress { "backend" } else { "backendRefs" }, if r.redirects { "RequestRedirect" } else { std.text.join(to, "\n") })
+    if r.demands { out.doubt(say_angio(lang, .Demands)) }
+    if r.is_pattern() { out.doubt(say_angio(lang, .Pattern)) }
+    if hit.rivals.len() > 0 { out.doubt(fill(say_angio(lang, .Rivals), [std.text.join(hit.rivals, ", ")])) }
+    if i.kind == .Ingress {
+        out.fact("ingressClassName", i.class)
+        out.fact("status.loadBalancer", std.text.join(i.addresses, ", "))
+        if i.addresses.len() == 0 { out.doubt(say_angio(lang, .NoAddress)) }
+        let covered = i.secure.any { h => host_rank(h, w.host, .Ingress) > 1 }
+        if covered { out.fact("tls", std.text.join(i.secure, ", ")) } else if w.secure == .Some(true) { out.notes.push(StepNote { seal: .Hint, text: say_angio(lang, .NoTls) }) }
+        return out
+    }
+    let .Some(p) = chosen_parent(i) else { return out }
+    if p.conditions.len() == 0 { out.doubt(say_angio(lang, .NobodyServes)); return out }
+    if condition_in(p.conditions, "Accepted") is .Some(c) {
+        out.toned("Accepted", c.status, if c.status == "True" { .Healthy } else { .Broken })
+        if c.status != "True" { out.cut("Accepted: ${why_condition(c)}"); return out }
+    }
+    if condition_in(p.conditions, "ResolvedRefs") is .Some(c) && c.status != "True" {
+        out.toned("ResolvedRefs", c.status, .Broken)
+        // Con varias reglas o destinos no dice cuál es: los pasos de detrás lo buscan.
+        if i.rules.len() == 1 && r.backends.len() == 1 && c.reason != "BackendNotFound" { out.cut("ResolvedRefs: ${why_condition(c)}") } else { out.doubt("ResolvedRefs: ${why_condition(c)}") }
+    }
+    out
+}
+
+/// Los tres pasos de un destino: su Service, el puerto y los pods.
+fn backing_steps(lang: Lang, b: Backing, loads: Vec<Workload>) -> Vec<TraceStep> {
+    let step = TraceStep { title: "${b.backend.kind}/${b.backend.name}" }
+    if b.backend.kind != "Service" {
+        step.doubt(say_angio(lang, .NotAService))
+        return [step]
+    }
+    let after: Vec<TraceStep> = [TraceStep { title: "targetPort", state: .Unreached }, TraceStep { title: tr(lang, .Pods), state: .Unreached }]
+    let .Some(s) = b.service else {
+        if b.blind(.Services) is .Some(e) { step.doubt(message(lang, e)) } else { step.cut(fill(say_angio(lang, .Missing), ["Service/${b.backend.name}", b.backend.r#namespace.clone()])) }
+        let out: Vec<TraceStep> = [step]
+        out.append_move(after)
+        return out
+    }
+    if s.external != "" {
+        step.fact("externalName", s.external)
+        step.doubt(say_angio(lang, .Outside))
+        return [step]
+    }
+    let door = find_door(s, b.backend.port)
+    step.fact("spec.type", if s.headless { "${s.kind}, headless" } else { s.kind.clone() })
+    step.fact("spec.ports", std.text.join(s.ports, ", "))
+    if s.selector.len() > 0 { step.fact("spec.selector", selector_of_labels(s.selector)) }
+    if door is .None {
+        step.cut(fill(say_angio(lang, .NoDoor), [b.backend.port.clone()]))
+    } else if b.blind(.Slices) is .Some(e) {
+        step.doubt(message(lang, e))
+    } else {
+        let name = if b.slices.len() == 1 { "EndpointSlice/${b.slices[0]}" } else { "EndpointSlice" }
+        step.toned(name, fill(say_angio(lang, .Ends), ["${b.ready}", "${b.unready}"]), if b.ready > 0 { .Healthy } else { .Broken })
+        // Sin pods no hay nada detrás. Con pods y sin direcciones, lo que falla es el puerto o los pods.
+        if b.ready + b.unready == 0 && b.pods.len() == 0 {
+            if s.selector.len() == 0 {
+                step.cut(say_angio(lang, .NoEnds))
+            } else if b.blind(.Pods) is .Some(_) {
+                step.cut(say_angio(lang, .NoEnds))
+            } else {
+                step.toned(say_angio(lang, .PodsThatMatch), "0", .Broken)
+                if lookalike(b.backend, s, loads) is .Some(d) { step.fact(fill(say_angio(lang, .LabelsOf), ["${kind_word(d.kind)}/${d.name}"]), selector_of_labels(d.pod_labels)) }
+                step.cut(say_angio(lang, .SelectsNobody))
+            }
+        }
+    }
+    let steps: Vec<TraceStep> = [step]
+    if steps[0].state == .Cut || door is .None {
+        steps.append_move(after)
+        return steps
+    }
+    if s.selector.len() == 0 { return steps }
+    if b.blind(.Pods) is .Some(e) {
+        // Sin ver los pods queda lo que dicen las direcciones.
+        let blind = TraceStep { title: tr(lang, .Pods) }
+        if b.ready == 0 && b.blind(.Slices) is .None { blind.cut(say_angio(lang, .NoneReady)) } else { blind.doubt(message(lang, e)) }
+        steps.push(blind)
+        return steps
+    }
+    let port = port_step(lang, b, door ?? Door { port: 0, target: "" })
+    let cut = port.state == .Cut
+    // Acaban de estar listos, o quien rellena los EndpointSlice no lo hace: sin direcciones no llega nada.
+    if !cut && b.ready == 0 && !s.unready_too && b.blind(.Slices) is .None && (b.pods.any { p => p.class() == .Ready }) { steps[0].doubt(say_angio(lang, .NoEndsYet)) }
+    steps.push(port)
+    steps.push(if cut { after[1].clone() } else { pods_step(lang, b, s, loads) })
+    steps
+}
+
+/// El puerto del Service que pide la entrada, por número o por nombre. Sin decir cuál, vale si solo tiene uno.
+fn find_door(s: Service, port: str) -> Option<Door> {
+    for d in s.doors { if "${d.port}" == port || (d.name != "" && d.name == port) { return .Some(d.clone()) } }
+    if port == "" && s.doors.len() == 1 { .Some(s.doors[0].clone()) } else { .None }
+}
+
+/// La carga que se quería elegir, seguramente: la que se llama como el Service y tiene las mismas etiquetas con otro valor.
+fn lookalike(b: InletBackend, s: Service, loads: Vec<Workload>) -> Option<Workload> {
+    for d in loads { if d.r#namespace == b.r#namespace && d.name == b.name && !selects(s.selector.view_of(), d.pod_labels.view_of()) { return .Some(d.clone()) } }
+    .None
+}
+
+fn is_number(text: str) -> bool {
+    for i in 0..text.len { if text.byte(i) < '0' || text.byte(i) > '9' { return false } }
+    text != ""
+}
+
+fn port_step(lang: Lang, b: Backing, d: Door) -> TraceStep {
+    let out = TraceStep { title: "targetPort" }
+    out.fact("Service", if "${d.port}" == d.target { d.target.clone() } else { "${d.port} → ${d.target}" })
+    let declared: Vec<str> = Vec.new()
+    let fits: u64 = 0
+    for p in b.pods {
+        let fit = false
+        for c in p.containers {
+            for x in c.ports {
+                let text = if x.key == "" { x.value.clone() } else { "${x.value} (${x.key})" }
+                if !declared.contains(text) { declared.push(text) }
+                if x.value == d.target || x.key == d.target { fit = true }
+            }
+        }
+        if fit { fits += 1 }
+    }
+    out.fact("containerPort", if declared.len() == 0 { tr(lang, .GapNone) } else { std.text.join(declared, ", ") })
+    if fits == b.pods.len() { return out }
+    if !is_number(d.target) {
+        // Un nombre sí tiene que existir: sin él, Kubernetes no sabe a qué puerto ir.
+        if fits == 0 { out.cut(fill(say_angio(lang, .NoNamedPort), [d.target.clone()])) } else { out.doubt(fill(say_angio(lang, .SomeNamedPort), [d.target.clone(), "$fits", "${b.pods.len()}"])) }
+        return out
+    }
+    // No declarar ninguno es lo normal; declarar otro, no.
+    if declared.len() > 0 { out.doubt(fill(say_angio(lang, .OtherPort), [d.target.clone()])) }
+    out
+}
+
+fn pods_step(lang: Lang, b: Backing, s: Service, loads: Vec<Workload>) -> TraceStep {
+    let owners: Vec<str> = Vec.new()
+    for p in b.pods {
+        let owner = if p.row.owner_kind == "" { tr(lang, .Pods) } else { "${p.row.owner_kind}/${p.row.owner}" }
+        if !owners.contains(owner) { owners.push(owner) }
+    }
+    let out = TraceStep { title: if owners.len() == 0 { tr(lang, .Pods) } else { std.text.join(owners, ", ") } }
+    if owners.len() == 1 {
+        for d in loads { if d.r#namespace == b.backend.r#namespace && "${kind_word(d.kind)}/${d.name}" == owners[0] { out.opens = .Some(Route.Detail { kind: d.kind, r#namespace: d.r#namespace.clone(), name: d.name.clone(), tab: .Map }) } }
+    }
+    let ready: u64 = 0
+    let why: Vec<str> = Vec.new()
+    for p in b.pods {
+        if p.class() == .Ready { ready += 1; continue }
+        let word = p.standing().1
+        if word != "" && !why.contains(word) { why.push(word) }
+    }
+    let total = b.pods.len()
+    out.toned(say_angio(lang, .Ready), fill(say_angio(lang, .ReadyCount), ["$ready", "$total"]), if ready == 0 { .Broken } else if ready < total { .Rolling } else { .Healthy })
+    if why.len() > 0 { out.fact(say_angio(lang, .TheRest), std.text.join(why, ", ")) }
+    if ready == 0 && s.unready_too {
+        out.doubt(say_angio(lang, .UnreadyToo))
+    } else if ready == 0 {
+        out.cut(say_angio(lang, .NoneReady))
+    } else if ready < total && !s.unready_too {
+        out.notes.push(StepNote { seal: .Proven, text: say_angio(lang, .OnlyReady) })
+    }
+    out
+}

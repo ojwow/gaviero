@@ -32,9 +32,10 @@ compiler=$wgpu_dir/bin/wgpu-cc
 # El SHA-256 del compilador tal como lo dejó este instalador.
 compiler_sum=$HOME/.local/share/venule/compilador
 
-# Archivos de versiones anteriores que ya no existen. Si se descomprime una versión encima de otra se quedan
-# ahí, y Blood compila todo lo que hay en la carpeta.
-old_sources=(view_list.blood view_list_tests.blood)
+# El código está en carpetas y aquí solo quedan estos dos. Si se descomprime una versión encima de una anterior
+# quedan más archivos sueltos, y Blood compila todo lo que hay en la carpeta.
+root_sources=(main.blood package.blood)
+code_dirs=(angio app changes cluster differential heartbeat logs look operators workloads)
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*"; }
@@ -418,17 +419,17 @@ install_venule() {
     local built text name code=$source_dir left=()
     new_stage "$HOME/.local/share/venule"
     built=$stage
-    for name in "${old_sources[@]}"; do
-        if exists "$source_dir/$name"; then left+=("$name"); fi
+    for name in "$source_dir"/*.blood; do
+        name=${name##*/}
+        [[ " ${root_sources[*]} " == *" $name "* ]] || left+=("$name")
     done
     if [ "${#left[@]}" != 0 ]; then
         # No se borran: se compila una copia sin ellos.
         warn "these files are from an older version and are not used; you can delete them: ${left[*]}"
         code=$built/code
         mkdir "$code"
-        cp -R -- "$source_dir"/*.blood "$source_dir/package.lock" "$source_dir/assets" "$code"
+        for name in "${root_sources[@]}" "${code_dirs[@]}" package.lock assets; do cp -R -- "$source_dir/$name" "$code"; done
         [ ! -d "$source_dir/.blood" ] || cp -R -- "$source_dir/.blood" "$code"
-        (cd "$code" && rm -f -- "${left[@]}")
     fi
     say "Compiling Venule (the first time it downloads its libraries and takes about a minute)..."
     (

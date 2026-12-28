@@ -1,0 +1,165 @@
+/// Tests del recorrido de una dirección y de dónde se corta.
+namespace venule
+
+/// `tienda.com/pagos` lleva a `pagos:80` por un Ingress que alguien atiende.
+fn checkout() -> InletHit {
+    let rule = InletRule { hosts: ["tienda.com"], path: "/pagos", place: "spec.rules[0].http.paths[0]", backends: [to_service("pagos", 1)] }
+    InletHit { inlet: Inlet { kind: .Ingress, r#namespace: "tienda", name: "tienda", addresses: ["203.0.113.10"], rules: [rule.clone()] }, rule }
+}
+
+fn to_service(name: str, weight: u32) -> InletBackend { InletBackend { r#namespace: "tienda", name: name.clone(), port: "80", weight } }
+
+fn door(target: str) -> Vec<Door> { [Door { name: "http", port: 80, target: target.clone() }] }
+
+/// Un pod de `pagos-api` que declara ese puerto.
+fn listening(name: str, reason: str, port: str) -> PodDetail {
+    let p = pod(name, reason)
+    p.containers = [ContainerRow { name: "app", ports: [Label { key: "http", value: port.clone() }] }]
+    p
+}
+
+/// Lo que hay detrás de `pagos`: dos pods listos en el 8080.
+fn sound() -> Backing {
+    Backing {
+        backend: to_service("pagos", 1), service: .Some(Service { doors: door("8080"), ports: ["80 → 8080"], ..service("pagos", [("app", "pagos-api")]) }),
+        ready: 2, slices: ["pagos-x"], has_ports: true, pods: [listening("a", "", "8080"), listening("b", "", "8080")],
+    }
+}
+
+fn address() -> WebAddress { WebAddress { host: "tienda.com", path: "/pagos" } }
+
+/// Cada paso con su estado, y lo último que se dice de él: `Service/pagos x Su selector…`.
+fn trail_told(t: Trail) -> str {
+    let out: Vec<str> = Vec.new()
+    for s in t.steps {
+        let mark = match s.state { .Passed => "+", .Doubtful => "?", .Cut => "x", .Unreached => "·" }
+        let said = if s.notes.len() == 0 { "" } else { " ${s.notes[s.notes.len() - 1].text}" }
+        out.push("${s.title} $mark$said")
+    }
+    std.text.join(out, "\n")
+}
+
+fn walked(b: Backing) -> str { trail_told(trail_of(.Es, address(), checkout(), Vec.new(), .None, [b.clone()], [deploy()])) }
+
+test "it arrives when every step has what it needs, and it says whose pods they are" {
+    let t = trail_of(.Es, address(), checkout(), Vec.new(), .None, [sound()], [deploy()])
+    assert trail_told(t) == "Ingress/tienda +\nService/pagos +\ntargetPort +\nDeployment/pagos-api +" && t.stop() is .None
+    assert t.steps[3].opens is .Some(.Detail { name: "pagos-api", tab: .Map, .. })
+    let half = sound()
+    half.pods[1] = listening("b", "CrashLoopBackOff", "8080")
+    half.ready = 1
+    half.unready = 1
+    assert walked(half).ends_with("Deployment/pagos-api + Todo va a los que están listos.")
+}
+
+test "a selector that matches nobody is a cut, with the labels it should have" {
+    let b = Backing { ready: 0, pods: Vec.new(), service: .Some(Service { doors: door("8080"), ..service("pagos-api", [("app", "pago")]) }), ..sound() }
+    b.backend.name = "pagos-api"
+    let t = trail_of(.Es, address(), checkout(), Vec.new(), .None, [b], [deploy()])
+    assert trail_told(t).ends_with("Service/pagos-api x Su selector no elige ningún pod.\ntargetPort ·\nPods ·")
+    let facts = [("${f.name}: ${f.value}") for f in t.steps[1].facts]
+    assert facts.contains("spec.selector: app=pago") && facts.contains("Pods que coinciden: 0") && facts.contains("Deployment/pagos-api, etiquetas: app=pagos-api,tier=backend")
+}
+
+test "a service that is missing, without that port or outside the cluster" {
+    assert walked(Backing { service: .None, ..sound() }).contains("Service/pagos x No existe Service/pagos en tienda.\n")
+    let other = sound()
+    other.backend.port = "8443"
+    assert walked(other).contains("Service/pagos x El Service no tiene el puerto 8443 que se le pide.\ntargetPort ·")
+    let named = sound()
+    named.backend.port = "http"
+    assert walked(named).contains("targetPort +")
+    let out = Backing { service: .Some(Service { external: "db.example.com", ..service("pagos", []) }), ..sound() }
+    assert walked(out).ends_with("Service/pagos ? Lleva fuera del clúster: a partir de aquí no se puede seguir.")
+    let bucket = sound()
+    bucket.backend.kind = "Bucket"
+    assert walked(bucket).contains("Bucket/pagos ? No es un Service")
+    // Sin selector, valen las direcciones que le hayan puesto a mano.
+    let by_hand = Backing { service: .Some(Service { doors: door("8080"), ..service("pagos", []) }), pods: Vec.new(), ..sound() }
+    assert walked(by_hand).ends_with("Service/pagos +")
+    by_hand.ready = 0
+    assert walked(by_hand).contains("Service/pagos x No tiene ninguna dirección detrás.")
+}
+
+test "another declared port is a doubt, no port at all is not, and a name that nobody uses is a cut" {
+    let other = Backing { pods: [listening("a", "", "3000")], ready: 1, ..sound() }
+    assert walked(other).contains("targetPort ? Los pods declaran otros puertos, no el 8080.") && walked(other).contains("\nDeployment/pagos-api +")
+    assert walked(Backing { pods: [pod("a", "")], ready: 1, ..sound() }).contains("\ntargetPort +\n")
+    let named = Backing { service: .Some(Service { doors: door("web"), ..service("pagos", [("app", "pagos-api")]) }), ready: 0, ..sound() }
+    assert walked(named).ends_with("targetPort x Ningún contenedor de sus pods llama web a un puerto.\nPods ·")
+    named.service = .Some(Service { doors: door("http"), ..service("pagos", [("app", "pagos-api")]) })
+    assert walked(named).contains("\ntargetPort +\n")
+}
+
+test "with no pod ready it is cut there, unless the service sends to them anyway" {
+    let b = Backing { ready: 0, unready: 2, pods: [listening("a", "CrashLoopBackOff", "8080"), listening("b", "ImagePullBackOff", "8080")], ..sound() }
+    assert walked(b).ends_with("Service/pagos +\ntargetPort +\nDeployment/pagos-api x Ninguno está listo, y Kubernetes no les envía nada.")
+    b.service = .Some(Service { doors: door("8080"), unready_too: true, ..service("pagos", [("app", "pagos-api")]) })
+    assert walked(b).contains("Deployment/pagos-api ? Ninguno está listo, pero el Service les envía igual")
+}
+
+test "what cannot be read is a doubt and never a cut" {
+    let no_pods = Backing { pods: Vec.new(), unread: [(ListKind.Pods, KubeError.Forbidden { list: .Pods })], ..sound() }
+    assert walked(no_pods).ends_with("Pods ? No tienes permiso para ver Pods.")
+    assert walked(Backing { service: .None, unread: [(ListKind.Services, KubeError.Forbidden { list: .Services })], ..sound() }).contains("Service/pagos ? No tienes permiso")
+    assert walked(Backing { ready: 0, slices: Vec.new(), unread: [(ListKind.Slices, KubeError.Forbidden { list: .Slices })], ..sound() }).contains("Service/pagos ? No tienes permiso para ver EndpointSlice.")
+}
+
+test "of several backends the worst one is shown, with how much is lost" {
+    let hit = checkout()
+    hit.rule.backends = [to_service("pagos", 90), to_service("nuevo", 10)]
+    let good = sound()
+    good.backend.weight = 90
+    let bad = Backing { backend: to_service("nuevo", 10) }
+    let t = trail_of(.Es, address(), hit, Vec.new(), .None, [good.clone(), bad.clone()], Vec.new())
+    assert t.lost == 10 && t.steps[1].title == "Service/nuevo" && t.steps[1].state == .Cut
+    // Uno con peso 0 no recibe nada.
+    bad.backend.weight = 0
+    let fine = trail_of(.Es, address(), hit, Vec.new(), .None, [good, bad], Vec.new())
+    assert fine.lost == 0 && fine.stop() is .None
+    assert trail_told(trail_of(.Es, address(), hit, Vec.new(), .None, Vec.new(), Vec.new())) == "Ingress/tienda x No dice a dónde enviar la petición."
+}
+
+test "an ingress that nobody seems to serve, and one that shares its address" {
+    let hit = checkout()
+    hit.inlet.addresses = Vec.new()
+    let t = trail_of(.Es, address(), hit, Vec.new(), .None, [sound()], Vec.new())
+    assert t.steps[0].state == .Doubtful && t.steps.len() == 4
+    // Con pods listos y sin ninguna dirección no se dice que llega.
+    assert walked(Backing { ready: 0, ..sound() }).contains("Service/pagos ? Hay pods listos, pero su EndpointSlice no tiene ninguna dirección lista.")
+    let two = checkout()
+    two.rivals = ["Ingress/otra"]
+    assert trail_told(trail_of(.Es, address(), two, Vec.new(), .None, [sound()], Vec.new())).starts_with("Ingress/tienda ? Ingress/otra pide lo mismo")
+    // Sin TLS se avisa solo si se pide https, y no corta nada.
+    let safe = trail_of(.Es, WebAddress { secure: .Some(true), ..address() }, checkout(), Vec.new(), .None, [sound()], Vec.new())
+    assert safe.stop() is .None && safe.steps[0].notes[0].text.starts_with("No declara TLS")
+}
+
+fn gated(name: str, status: str, reason: str) -> Condition { Condition { name: name.clone(), status: status.clone(), reason: reason.clone(), message: "", since: .None } }
+
+fn through_gate(h: InletHit, gates: Vec<Gate>, unread: Option<KubeError>) -> str { trail_told(trail_of(.Es, address(), h, gates, unread, [sound()], Vec.new())) }
+
+test "a route goes through its gateway, and what the gateway says of it counts" {
+    let hit = checkout()
+    hit.inlet.kind = .HttpRoute
+    hit.inlet.parents = [InletParent { r#namespace: "red", name: "entrada", conditions: [gated("Accepted", "True", "Accepted")] }]
+    let gate = Gate { r#namespace: "red", name: "entrada", conditions: [gated("Programmed", "True", "")] }
+    assert through_gate(hit, [gate.clone()], .None).starts_with("Gateway/entrada +\nHTTPRoute/tienda +\nService/pagos +")
+    assert through_gate(hit, Vec.new(), .None) == "Gateway/entrada x No existe Gateway/entrada en red.\nHTTPRoute/tienda +"
+    assert through_gate(hit, Vec.new(), .Some(KubeError.Forbidden { list: .Gateways })).starts_with("Gateway/entrada ? No tienes permiso para ver Gateway.\nHTTPRoute/tienda +\nService/pagos +")
+    let off = gate.clone()
+    off.conditions = [gated("Programmed", "False", "Invalid")]
+    assert through_gate(hit, [off.clone()], .None).starts_with("Gateway/entrada x Programmed: Invalid")
+    off.conditions = [gated("Accepted", "Unknown", "Pending")]
+    assert through_gate(hit, [off], .None).starts_with("Gateway/entrada ? Ningún controlador ha dicho aún que lo atienda. Pending")
+    let refused = hit.clone()
+    refused.inlet.parents[0].conditions = [gated("Accepted", "False", "NoMatchingListenerHostname")]
+    assert through_gate(refused, [gate.clone()], .None) == "Gateway/entrada +\nHTTPRoute/tienda x Accepted: NoMatchingListenerHostname"
+    let alone = hit.clone()
+    alone.inlet.parents = Vec.new()
+    assert through_gate(alone, [gate.clone()], .None).starts_with("Gateway x La ruta no cuelga de ningún Gateway")
+    let jumps = hit.clone()
+    jumps.rule.redirects = true
+    let t = trail_of(.Es, address(), jumps, [gate], .None, Vec.new(), Vec.new())
+    assert t.answers_itself && t.stop() is .None && t.steps.len() == 2
+}

@@ -18,6 +18,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             .Detail { .. } => draw_detail(s, mut v, area),
             .Latido => draw_latido(s, mut v, area),
             .Operators | .Helm | .OwnResources | .Objects => draw_operators(s, mut v, area),
+            .Angio => draw_angio(s, mut v, area),
             .Logs => draw_logs_page(s, mut v, area),
         }
     }

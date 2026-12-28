@@ -1,0 +1,465 @@
+/// Por dónde se entra al clúster: los Ingress y los HTTPRoute con sus Gateway, del JSON de la API al modelo, y cuál de
+/// ellos atiende una dirección. Funciones puras.
+namespace venule
+
+@derive(Copy, Eq)
+enum InletKind { Ingress, HttpRoute }
+
+fn InletKind.word(k: InletKind) -> str { if k == .Ingress { "Ingress" } else { "HTTPRoute" } }
+
+struct Inlet {
+    kind: InletKind,
+    r#namespace: str,
+    name: str,
+    created_at: i64 = 0,
+    rules: Vec<InletRule> = Vec.new(),
+    /// Solo en un Ingress: su clase, las direcciones que le ha dado quien lo atiende y los hosts con TLS.
+    class: str = "",
+    addresses: Vec<str> = Vec.new(),
+    secure: Vec<str> = Vec.new(),
+    /// Solo en un HTTPRoute: los Gateway de los que cuelga.
+    parents: Vec<InletParent> = Vec.new(),
+}
+
+@derive(Copy, Eq)
+enum PathKind {
+    Exact,
+    Prefix,
+    /// `ImplementationSpecific`: lo decide quien atiende el Ingress. Casi todos la tratan como `Prefix`.
+    Loose,
+    Regex,
+}
+
+fn PathKind.word(k: PathKind, of: InletKind) -> str {
+    match k {
+        .Exact => "Exact",
+        .Prefix => if of == .Ingress { "Prefix" } else { "PathPrefix" },
+        .Loose => "ImplementationSpecific",
+        .Regex => "RegularExpression",
+    }
+}
+
+/// Una ruta y a dónde lleva.
+struct InletRule {
+    /// Vacío: cualquiera.
+    hosts: Vec<str> = Vec.new(),
+    match_by: PathKind = .Prefix,
+    path: str = "/",
+    /// Dónde está escrita, como `spec.rules[0].http.paths[2]`.
+    place: str,
+    /// Pide además un método, una cabecera o un parámetro.
+    demands: bool = false,
+    /// Contesta ella misma con una redirección.
+    redirects: bool = false,
+    /// Es el `defaultBackend` de un Ingress: solo si no atiende nadie más.
+    fallback: bool = false,
+    backends: Vec<InletBackend> = Vec.new(),
+}
+
+@derive(Eq)
+struct InletBackend {
+    r#namespace: str,
+    kind: str = "Service",
+    name: str,
+    /// Número o nombre; vacío si no lo dice.
+    port: str = "",
+    weight: u32 = 1,
+}
+
+struct InletParent {
+    r#namespace: str,
+    name: str,
+    section: str = "",
+    /// Lo que ha dicho de él quien lleva ese Gateway.
+    conditions: Vec<Condition> = Vec.new(),
+}
+
+struct Gate {
+    r#namespace: str,
+    name: str,
+    class: str = "",
+    /// Como `http: HTTP 80, *.tienda.com`.
+    listeners: Vec<str> = Vec.new(),
+    addresses: Vec<str> = Vec.new(),
+    conditions: Vec<Condition> = Vec.new(),
+}
+
+fn condition_in(all: Vec<Condition>, name: str) -> Option<Condition> {
+    for c in all { if c.name == name { return .Some(c.clone()) } }
+    .None
+}
+
+// Qué dirección es.
+
+/// Una dirección escrita por alguien, sin lo que no cuenta para saber quién la atiende.
+@derive(Eq)
+struct WebAddress {
+    /// Si empieza por `https://` o por `http://`.
+    secure: Option<bool> = .None,
+    /// En minúsculas y sin puerto. `*` es cualquiera.
+    host: str,
+    path: str = "/",
+}
+
+fn WebAddress.text(w: WebAddress) -> str { if w.path == "/" { w.host.clone() } else { "${w.host}${w.path}" } }
+
+fn read_address(text: str) -> Option<WebAddress> {
+    let rest = text.trim().clone()
+    let secure: Option<bool> = .None
+    for start in [("https://", true), ("http://", false)] {
+        if std.text.lower(rest).starts_with(start.0) {
+            rest = rest[start.0.len..rest.len].clone()
+            secure = .Some(start.1)
+        }
+    }
+    for mark in ["#", "?"] { rest = std.text.split(rest, mark)[0].clone() }
+    let slash = place_of(rest, "/", 0) ?? rest.len
+    let host = std.text.lower(std.text.split(rest[0..slash].clone(), ":")[0])
+    if host == "" || host.contains(" ") { return .None }
+    .Some(WebAddress { secure, host, path: if slash == rest.len { "/" } else { rest[slash..rest.len].clone() } })
+}
+
+/// Cuánto concreta un host sobre el que se pide: 0 si no vale, 1 si vale para todos, y más cuanto más dice.
+fn host_rank(wanted: str, host: str, kind: InletKind) -> u64 {
+    if wanted == "" || wanted == "*" { return 1 }
+    if wanted == host { return 100_000 + wanted.len }
+    if !wanted.starts_with("*.") { return 0 }
+    let tail = wanted[1..wanted.len]
+    if !host.ends_with(tail) || host.len <= tail.len { return 0 }
+    // En un Ingress, el asterisco es un solo nombre; en un HTTPRoute, los que hagan falta.
+    if kind == .Ingress && host[0..host.len - tail.len].contains(".") { return 0 }
+    1_000 + wanted.len
+}
+
+fn rule_host_rank(r: InletRule, host: str, kind: InletKind) -> u64 {
+    if r.hosts.len() == 0 { return 1 }
+    let best: u64 = 0
+    for h in r.hosts { best = std.num.max(best, host_rank(h, host, kind)) }
+    best
+}
+
+/// Lo que va antes del primer signo de una expresión regular.
+fn literal_start(path: str) -> str {
+    for i in 0..path.len {
+        let b = path.byte(i)
+        if b == '(' || b == '[' || b == '*' || b == '$' || b == '^' || b == '|' || b == '\\' || b == '+' || b == '?' {
+            // `.*`: el punto también es de la expresión.
+            let end = if b == '*' && i > 0 && path.byte(i - 1) == '.' { i - 1 } else { i }
+            return path[0..end].clone()
+        }
+    }
+    path.clone()
+}
+
+/// La ruta es, o parece, una expresión regular. nginx las admite también en `ImplementationSpecific`.
+fn InletRule.is_pattern(r: InletRule) -> bool { r.match_by == .Regex || (r.match_by == .Loose && literal_start(r.path) != r.path) }
+
+/// Cuánto concreta la ruta, o 0 si no vale para `path`. Los prefijos van por trozos enteros: `/pago` no vale para `/pagos`.
+fn path_rank(r: InletRule, path: str) -> u64 {
+    if r.is_pattern() {
+        let start = literal_start(r.path)
+        return if path.starts_with(start) { 2 * start.len + 2 } else { 0 }
+    }
+    if r.match_by == .Exact { return if r.path == path { 2 * path.len + 3 } else { 0 } }
+    let wanted = r.path.clone()
+    while wanted.ends_with("/") { wanted = wanted[0..wanted.len - 1].clone() }
+    if wanted == "" { return 2 }
+    if path == wanted || path.starts_with("$wanted/") { 2 * wanted.len + 2 } else { 0 }
+}
+
+/// La regla que atiende una dirección.
+struct InletHit {
+    inlet: Inlet,
+    rule: InletRule,
+    /// Otras entradas que piden exactamente lo mismo.
+    rivals: Vec<str> = Vec.new(),
+}
+
+/// Quién atiende `w`. Primero cuenta el host más concreto que haya en todo el clúster y, entre los suyos, la ruta más larga:
+/// con un host propio, los generales ya no se miran, que es lo que hacen los que atienden Ingress y Gateway. Si nadie, el
+/// `defaultBackend` que haya. Entre dos iguales, la entrada más antigua.
+fn find_inlet(all: Vec<Inlet>, w: WebAddress) -> Option<InletHit> {
+    let host: u64 = 0
+    for i in all { for r in i.rules { if !r.fallback { host = std.num.max(host, rule_host_rank(r, w.host, i.kind)) } } }
+    // Una que pide algo más que la dirección solo vale si no hay otra.
+    for demands in [false, true] { if best_rule(all, w, host, demands) is .Some(hit) { return .Some(hit) } }
+    for i in all { for r in i.rules { if r.fallback { return .Some(InletHit { inlet: i.clone(), rule: r.clone() }) } } }
+    .None
+}
+
+fn best_rule(all: Vec<Inlet>, w: WebAddress, host: u64, demands: bool) -> Option<InletHit> {
+    let best: Option<InletHit> = .None
+    let rank: u64 = 0
+    if host == 0 { return .None }
+    for i in all {
+        for r in i.rules {
+            if r.fallback || r.demands != demands || rule_host_rank(r, w.host, i.kind) != host { continue }
+            let n = path_rank(r, w.path)
+            if n == 0 || n < rank { continue }
+            if n == rank && best is .Some(b) {
+                let same = b.inlet.name == i.name && b.inlet.r#namespace == i.r#namespace && b.inlet.kind == i.kind
+                if same { continue }
+                let older = i.created_at < b.inlet.created_at
+                let rivals = b.rivals.clone()
+                rivals.push(if older { b.inlet.label() } else { i.label() })
+                best = .Some(if older { InletHit { inlet: i.clone(), rule: r.clone(), rivals } } else { InletHit { inlet: b.inlet.clone(), rule: b.rule.clone(), rivals } })
+                continue
+            }
+            rank = n
+            best = .Some(InletHit { inlet: i.clone(), rule: r.clone() })
+        }
+    }
+    best
+}
+
+fn Inlet.label(i: Inlet) -> str { "${i.kind.word()}/${i.name}" }
+
+/// Lo que se puede escribir para llegar por ella: `tienda.com/pagos`. Las de cualquier host empiezan por `*`.
+fn InletRule.addresses(r: InletRule) -> Vec<str> {
+    let path = if r.fallback || r.path == "/" || r.path == "" { "" } else { literal_start(r.path) }
+    if r.hosts.len() == 0 { ["*$path"] } else { ["$h$path" for h in r.hosts] }
+}
+
+/// Las rutas que sí se atienden en ese host.
+fn paths_of_host(all: Vec<Inlet>, host: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for i in all { for r in i.rules { if !r.fallback && rule_host_rank(r, host, i.kind) > 1 && !out.contains(r.path) { out.push(r.path.clone()) } } }
+    out.sort()
+    out
+}
+
+// Del JSON de la API.
+
+fn parse_ingress_inlets(json: str) -> Vec<Inlet> fails { ParseError } {
+    let body: ApiList<ApiIngress> = decode_list<ApiIngress>(json)?
+    [ingress_inlet(i) for i in body.items.all]
+}
+
+fn ingress_inlet(i: ApiIngress) -> Inlet {
+    let meta = i.metadata ?? ApiMeta {}
+    let spec = i.spec ?? ApiIngressSpec {}
+    let ns = meta.r#namespace ?? ""
+    let out = Inlet { kind: .Ingress, r#namespace: ns.clone(), name: meta.name ?? "", created_at: seconds(meta.creationTimestamp), class: spec.ingressClassName ?? "" }
+    let rules: Vec<ApiRule> = spec.rules ?? Vec.new()
+    for n in 0..rules.len() {
+        let http = rules[n].http ?? ApiHttpRule {}
+        let paths: Vec<ApiPath> = http.paths ?? Vec.new()
+        for m in 0..paths.len() {
+            let p = paths[m]
+            let rule = InletRule {
+                hosts: if rules[n].host is .Some(h) && h != "" { [std.text.lower(h)] } else { Vec.new() },
+                match_by: match p.pathType ?? "" { "Exact" => .Exact, "Prefix" => .Prefix, _ => .Loose },
+                path: if (p.path ?? "") == "" { "/" } else { p.path.clone() ?? "/" },
+                place: "spec.rules[$n].http.paths[$m]",
+                backends: ingress_backends(ns, p.backend ?? ApiBackend {}),
+            }
+            out.rules.push(rule)
+        }
+    }
+    if spec.defaultBackend is .Some(b) { out.rules.push(InletRule { place: "spec.defaultBackend", fallback: true, backends: ingress_backends(ns, b) }) }
+    for t in spec.tls ?? Vec.new() { out.secure.append_move(t.hosts.clone() ?? Vec.new()) }
+    let status = i.status ?? ApiIngressStatus {}
+    let balancer = status.loadBalancer ?? ApiBalancer {}
+    for a in balancer.ingress ?? Vec.new() { out.addresses.push(a.ip.clone() ?? a.hostname.clone() ?? "") }
+    out
+}
+
+fn ingress_backends(ns: str, b: ApiBackend) -> Vec<InletBackend> {
+    if b.service is .Some(s) {
+        let port = s.port ?? ApiPortRef {}
+        return [InletBackend { r#namespace: ns.clone(), name: s.name.clone() ?? "", port: if port.number is .Some(n) { "$n" } else { port.name.clone() ?? "" } }]
+    }
+    if b.resource is .Some(r) { return [InletBackend { r#namespace: ns.clone(), kind: r.kind.clone() ?? "", name: r.name.clone() ?? "" }] }
+    Vec.new()
+}
+
+fn parse_http_routes(json: str) -> Vec<Inlet> fails { ParseError } {
+    let body: ApiList<ApiHttpRoute> = decode_list<ApiHttpRoute>(json)?
+    [route_inlet(r) for r in body.items.all]
+}
+
+fn route_inlet(r: ApiHttpRoute) -> Inlet {
+    let meta = r.metadata ?? ApiMeta {}
+    let spec = r.spec ?? ApiHttpRouteSpec {}
+    let ns = meta.r#namespace ?? ""
+    let out = Inlet { kind: .HttpRoute, r#namespace: ns.clone(), name: meta.name ?? "", created_at: seconds(meta.creationTimestamp) }
+    let hosts: Vec<str> = [std.text.lower(h) for h in spec.hostnames ?? Vec.new()]
+    let rules: Vec<ApiRouteRule> = spec.rules ?? Vec.new()
+    for n in 0..rules.len() {
+        let backends = [route_backend(ns, b) for b in rules[n].backendRefs ?? Vec.new()]
+        let filters: Vec<ApiRouteFilter> = rules[n].filters ?? Vec.new()
+        let redirects = filters.any { f => (f.kind ?? "") == "RequestRedirect" }
+        let matches: Vec<ApiRouteMatch> = rules[n].matches ?? Vec.new()
+        // Sin nada que cumplir, vale para todo.
+        if matches.len() == 0 { matches.push(ApiRouteMatch {}) }
+        for m in 0..matches.len() {
+            let path = matches[m].path ?? ApiRoutePath {}
+            out.rules.push(InletRule {
+                hosts: hosts.clone(),
+                match_by: match path.kind ?? "" { "Exact" => .Exact, "RegularExpression" => .Regex, _ => .Prefix },
+                path: path.value ?? "/",
+                place: if rules[n].matches is .None { "spec.rules[$n]" } else { "spec.rules[$n].matches[$m]" },
+                demands: matches[m].method.is_some() || (matches[m].headers ?? Vec.new()).len() + (matches[m].queryParams ?? Vec.new()).len() > 0,
+                redirects,
+                backends: backends.clone(),
+            })
+        }
+    }
+    let status = r.status ?? ApiHttpRouteStatus {}
+    for p in spec.parentRefs ?? Vec.new() {
+        // En una malla, el padre puede ser un Service: por ahí no se entra desde fuera.
+        if (p.kind ?? "Gateway") != "Gateway" { continue }
+        let parent = InletParent { r#namespace: p.r#namespace.clone() ?? ns.clone(), name: p.name.clone() ?? "", section: p.sectionName.clone() ?? "" }
+        for told in status.parents ?? Vec.new() {
+            let to = told.parentRef ?? ApiParentRef {}
+            if (to.name ?? "") != parent.name || (to.r#namespace ?? ns) != parent.r#namespace || (to.sectionName ?? "") != parent.section { continue }
+            parent.conditions = [to_condition(c) for c in told.conditions ?? Vec.new()]
+        }
+        out.parents.push(parent)
+    }
+    out
+}
+
+fn route_backend(ns: str, b: ApiRouteBackend) -> InletBackend {
+    InletBackend {
+        r#namespace: b.r#namespace.clone() ?? ns.clone(), kind: b.kind.clone() ?? "Service", name: b.name.clone() ?? "", port: if b.port is .Some(n) { "$n" } else { "" }, weight: b.weight ?? 1,
+    }
+}
+
+fn parse_gates(json: str) -> Vec<Gate> fails { ParseError } {
+    let body: ApiList<ApiGate> = decode_list<ApiGate>(json)?
+    let out: Vec<Gate> = Vec.new()
+    for g in body.items.all {
+        let meta = g.metadata ?? ApiMeta {}
+        let spec = g.spec ?? ApiGateSpec {}
+        let status = g.status ?? ApiGateStatus {}
+        let listeners: Vec<str> = Vec.new()
+        for l in spec.listeners ?? Vec.new() {
+            let host = l.hostname ?? ""
+            listeners.push("${l.name ?? ""}: ${l.protocol ?? ""} ${l.port ?? 0}${if host == "" { "" } else { ", $host" }}")
+        }
+        out.push(Gate {
+            r#namespace: meta.r#namespace ?? "", name: meta.name ?? "", class: spec.gatewayClassName ?? "", listeners,
+            addresses: [a.value.clone() ?? "" for a in status.addresses ?? Vec.new()],
+            conditions: [to_condition(c) for c in status.conditions ?? Vec.new()],
+        })
+    }
+    out
+}
+
+/// Un HTTPRoute como lo ve el mapa de una carga: igual que un Ingress, con los Services de su namespace.
+fn Inlet.on_map(i: Inlet) -> Ingress {
+    let out = Ingress { name: i.name.clone(), kind: i.kind.word(), backends: Vec.new() }
+    for r in i.rules {
+        for b in r.backends {
+            if b.kind != "Service" || b.r#namespace != i.r#namespace { continue }
+            let hosts: Vec<str> = if r.hosts.len() == 0 { ["*"] } else { r.hosts.clone() }
+            for h in hosts {
+                let new = Backend { host: h.clone(), path: r.path.clone(), service: b.name.clone(), port: b.port.clone() }
+                if !out.backends.contains(new) { out.backends.push(new) }
+            }
+        }
+    }
+    out
+}
+
+@derive(std.Json)
+struct ApiHttpRoute {
+    metadata: Option<ApiMeta> = .None,
+    spec: Option<ApiHttpRouteSpec> = .None,
+    status: Option<ApiHttpRouteStatus> = .None,
+}
+
+@derive(std.Json)
+struct ApiHttpRouteSpec {
+    parentRefs: Option<Vec<ApiParentRef>> = .None,
+    hostnames: Option<Vec<str>> = .None,
+    rules: Option<Vec<ApiRouteRule>> = .None,
+}
+
+@derive(std.Json)
+struct ApiParentRef {
+    kind: Option<str> = .None,
+    @std.Json(rename: "namespace") r#namespace: Option<str> = .None,
+    name: Option<str> = .None,
+    sectionName: Option<str> = .None,
+}
+
+@derive(std.Json)
+struct ApiRouteRule {
+    matches: Option<Vec<ApiRouteMatch>> = .None,
+    filters: Option<Vec<ApiRouteFilter>> = .None,
+    backendRefs: Option<Vec<ApiRouteBackend>> = .None,
+}
+
+@derive(std.Json)
+struct ApiRouteMatch {
+    path: Option<ApiRoutePath> = .None,
+    method: Option<str> = .None,
+    /// Solo cuenta si las hay.
+    headers: Option<Vec<std.json.Value>> = .None,
+    queryParams: Option<Vec<std.json.Value>> = .None,
+}
+
+@derive(std.Json)
+struct ApiRoutePath {
+    @std.Json(rename: "type") kind: Option<str> = .None,
+    value: Option<str> = .None,
+}
+
+@derive(std.Json)
+struct ApiRouteFilter {
+    @std.Json(rename: "type") kind: Option<str> = .None,
+}
+
+@derive(std.Json)
+struct ApiRouteBackend {
+    kind: Option<str> = .None,
+    @std.Json(rename: "namespace") r#namespace: Option<str> = .None,
+    name: Option<str> = .None,
+    port: Option<u32> = .None,
+    weight: Option<u32> = .None,
+}
+
+@derive(std.Json)
+struct ApiHttpRouteStatus {
+    parents: Option<Vec<ApiRouteParent>> = .None,
+}
+
+@derive(std.Json)
+struct ApiRouteParent {
+    parentRef: Option<ApiParentRef> = .None,
+    conditions: Option<Vec<ApiCondition>> = .None,
+}
+
+@derive(std.Json)
+struct ApiGate {
+    metadata: Option<ApiMeta> = .None,
+    spec: Option<ApiGateSpec> = .None,
+    status: Option<ApiGateStatus> = .None,
+}
+
+@derive(std.Json)
+struct ApiGateSpec {
+    gatewayClassName: Option<str> = .None,
+    listeners: Option<Vec<ApiListener>> = .None,
+}
+
+@derive(std.Json)
+struct ApiListener {
+    name: Option<str> = .None,
+    hostname: Option<str> = .None,
+    port: Option<u32> = .None,
+    protocol: Option<str> = .None,
+}
+
+@derive(std.Json)
+struct ApiGateStatus {
+    addresses: Option<Vec<ApiGateAddress>> = .None,
+    conditions: Option<Vec<ApiCondition>> = .None,
+}
+
+@derive(std.Json)
+struct ApiGateAddress {
+    value: Option<str> = .None,
+}

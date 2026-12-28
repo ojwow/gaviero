@@ -1,0 +1,192 @@
+/// La pantalla de Angio: las direcciones que se conocen, la que se sigue y qué cambia cada mensaje. Se dibuja en
+/// `view_angio.blood`.
+namespace venule
+
+/// Se guarda en `State.angio`.
+struct Angio {
+    /// Todas las entradas del clúster.
+    list: Listing<Inlet> = Listing {},
+    gates: Vec<Gate> = Vec.new(),
+    /// Lo que no se ha podido leer de ellas.
+    failed: Vec<KubeError> = Vec.new(),
+    /// Lo escrito y el resultado señalado.
+    text: str = "",
+    at: u64 = 0,
+    /// La que se sigue; sin ella se ven las que hay.
+    web: Option<WebAddress> = .None,
+    /// Cambia con cada una: una respuesta con otro número llega tarde.
+    request: u64 = 0,
+    pending: bool = false,
+    /// Sin él y sin `error`, se está leyendo. Sin `hit`, no la atiende nadie.
+    trail: Option<Trail> = .None,
+    hit: Option<InletHit> = .None,
+    error: Option<KubeError> = .None,
+    scroll: f32 = 0.0,
+}
+
+@derive(Eq)
+enum AngioMsg {
+    Write(str),
+    At(u64),
+    /// Sigue esta dirección. También desde el panel de un Ingress.
+    Trace(str, Hand),
+    /// Vuelve a las direcciones.
+    Clear,
+    Scroll(f32),
+}
+
+fn update_angio(mut s: State, move msg: AngioMsg, jobs: std.sync.Channel<Job>) {
+    match move msg {
+        .Write(text) => {
+            s.angio.text = text
+            s.angio.at = 0
+            forget_trail(mut s)
+        },
+        .At(i) => s.angio.at = i,
+        .Trace(text, _) => {
+            let .Some(w) = read_address(text) else { return }
+            forget_trail(mut s)
+            s.angio.text = text
+            s.angio.web = .Some(w)
+            s.typing = false
+            go(mut s, .Angio, jobs)
+            ask_trail(mut s, jobs)
+        },
+        .Clear => {
+            s.angio.text = ""
+            s.angio.at = 0
+            forget_trail(mut s)
+        },
+        .Scroll(y) => s.angio.scroll = y,
+    }
+}
+
+fn angio_focus(msg: AngioMsg) -> Option<ui.Id> {
+    match msg {
+        .Trace(_, .Keys) => .Some(angio_body_id()),
+        .Clear => .Some(angio_field_id()),
+        _ => .None,
+    }
+}
+
+/// Lo que esté de camino llegará tarde.
+fn forget_trail(mut s: State) {
+    s.angio.web = .None
+    s.angio.trail = .None
+    s.angio.hit = .None
+    s.angio.error = .None
+    s.angio.pending = false
+    s.angio.scroll = 0.0
+    s.angio.request += 1
+}
+
+fn State.all_loads(s: State) -> Vec<Workload> {
+    let out: Vec<Workload> = Vec.new()
+    for kind in [Kind.Deployment, Kind.StatefulSet, Kind.DaemonSet] { for d in s.workloads(kind) { out.push(d.clone()) } }
+    out
+}
+
+/// Busca quién atiende la dirección y pide lo que hay detrás. Se repite con cada lista de entradas que llega.
+fn ask_trail(mut s: State, jobs: std.sync.Channel<Job>) {
+    if s.route != .Angio || s.angio.pending { return }
+    let .Some(w) = s.angio.web.clone() else { return }
+    if s.angio.list.last_ok == 0 { return }
+    let hit = find_inlet(s.angio.list.items, w)
+    // Si ahora la atiende otra, lo de la anterior ya no vale.
+    let was = if s.angio.hit is .Some(h) { "${h.inlet.r#namespace}/${h.inlet.label()} ${h.rule.place}" } else { "" }
+    let now = if hit is .Some(h) { "${h.inlet.r#namespace}/${h.inlet.label()} ${h.rule.place}" } else { "" }
+    if was != now { s.angio.trail = .None }
+    s.angio.hit = hit
+    let .Some(h) = s.angio.hit.clone() else { return }
+    let job = Job.LoadBackings { request: s.angio.request, backends: h.rule.backends.clone() }
+    s.angio.pending = jobs.try_send(move job) is .Ok(_)
+}
+
+fn backings_ready(mut s: State, request: u64, move items: Vec<Backing>) {
+    if request != s.angio.request { return }
+    s.angio.pending = false
+    s.angio.error = .None
+    let .Some(w) = s.angio.web.clone() else { return }
+    let .Some(h) = s.angio.hit.clone() else { return }
+    // Mientras se leía, la entrada puede haber cambiado de destinos: con la lista siguiente se vuelve a pedir.
+    if [b.backend.clone() for b in items] != h.rule.backends { return }
+    let unread: Option<KubeError> = if s.angio.failed.len() > 0 { .Some(s.angio.failed[0].clone()) } else { .None }
+    s.angio.trail = .Some(trail_of(s.lang, w, h, s.angio.gates, unread, items, s.all_loads()))
+}
+
+fn backings_failed(mut s: State, request: u64, error: KubeError) {
+    if request != s.angio.request { return }
+    s.angio.pending = false
+    s.angio.error = .Some(s.cause(error))
+}
+
+/// Algo que se puede elegir: una dirección conocida o la que se está escribiendo.
+struct AngioChoice {
+    /// Lo que se sigue.
+    address: str,
+    title: str,
+    place: str,
+}
+
+const ANGIO_CHOICES: u64 = 200
+
+/// Las direcciones que llevan lo escrito, por orden, y si hay más. Lo escrito también se puede seguir tal cual: va primero si
+/// alguien lo atiende o si no hay nada más.
+fn angio_choices(s: State) -> (Vec<AngioChoice>, bool) {
+    let out: Vec<AngioChoice> = Vec.new()
+    let typed = read_address(s.angio.text)
+    let wanted = if typed is .Some(w) { w.text() } else { std.text.lower(s.angio.text.trim()) }
+    let same = false
+    for i in s.angio.list.items {
+        if s.namespace_filter != "" && i.r#namespace != s.namespace_filter { continue }
+        for r in i.rules {
+            for a in r.addresses() {
+                if wanted != "" && !std.text.lower(a).contains(wanted) { continue }
+                if a == wanted { same = true }
+                let place = fill(say_angio(s.lang, .InletIn), [i.label(), i.r#namespace.clone()])
+                if (out.any { c => c.address == a && c.place == place }) { continue }
+                out.push(AngioChoice { address: a.clone(), title: a.clone(), place })
+            }
+        }
+    }
+    out.sort_by { (a: AngioChoice, b: AngioChoice) -> std.Ordering => a.address.cmp(b.address).then(a.place.cmp(b.place)) }
+    let more = out.len() > ANGIO_CHOICES
+    out.truncate(std.num.min(out.len(), ANGIO_CHOICES))
+    if typed is .Some(w) && !same {
+        let whole = AngioChoice { address: s.angio.text.trim().clone(), title: fill(say_angio(s.lang, .TraceThis), [w.text()]), place: "" }
+        if out.len() > 0 && find_inlet(s.angio.list.items, w) is .Some(_) {
+            let first: Vec<AngioChoice> = [whole]
+            first.append_move(out)
+            out = first
+        } else {
+            out.push(whole)
+        }
+    }
+    (out, more)
+}
+
+// Lo que se pide.
+
+/// Los Ingress, los HTTPRoute y los Gateway, y lo que no se ha podido leer. Lo que el clúster no conoce es que no lo hay.
+/// Falla solo si no se puede leer nada.
+fn fetch_inlets(home: str, mut only: str) -> (Vec<Inlet>, Vec<Gate>, Vec<KubeError>) needs { http.Client } fails { KubeError } {
+    let out: Vec<Inlet> = Vec.new()
+    let gates: Vec<Gate> = Vec.new()
+    let failed: Vec<KubeError> = Vec.new()
+    for list in [ListKind.Ingresses, .HttpRoutes, .Gateways] {
+        let got = try fetch_permitted(list, home, mut only)
+        match move got {
+            .Ok(bodies) => match list {
+                .Ingresses => out.append_move(rows_of(bodies) { body => try parse_ingress_inlets(body) }?),
+                .HttpRoutes => out.append_move(rows_of(bodies) { body => try parse_http_routes(body) }?),
+                _ => gates = rows_of(bodies) { body => try parse_gates(body) }?,
+            },
+            .Err(e) => if !(e is .Missing { .. }) {
+                if is_outage(e) { fail e }
+                failed.push(e)
+            },
+        }
+    }
+    if failed.len() == 3 { fail failed[0].clone() }
+    (out, gates, failed)
+}

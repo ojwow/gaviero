@@ -1,0 +1,118 @@
+/// Tests de quién atiende cada dirección.
+namespace venule
+
+fn ingress_json(name: str, created: str, spec: str) -> str {
+    r#"{"metadata":{"name":"NAME","namespace":"tienda","creationTimestamp":"CREATED"},"spec":{SPEC},"status":{"loadBalancer":{"ingress":[{"ip":"203.0.113.10"}]}}}"#.replace("NAME", name).replace("CREATED", created).replace("SPEC", spec)
+}
+
+/// `host` vacío es cualquiera; cada ruta va con su tipo y su Service.
+fn rule_json(host: str, paths: [(str, str, str)]) -> str {
+    let all: Vec<str> = Vec.new()
+    for p in paths { all.push(r#"{"path":"PATH","pathType":"TYPE","backend":{"service":{"name":"TO","port":{"number":80}}}}"#.replace("PATH", p.0).replace("TYPE", p.1).replace("TO", p.2)) }
+    let first = if host == "" { "" } else { r#""host":"HOST","#.replace("HOST", host) }
+    "{$first\"http\":{\"paths\":[${std.text.join(all, ",")}]}}"
+}
+
+fn rules_json(rules: [str]) -> str { "\"rules\":[${std.text.join([r.clone() for r in rules], ",")}]" }
+
+fn inlets(all: [str]) -> Vec<Inlet> {
+    let .Ok(out) = try parse_ingress_inlets("{\"items\":[${std.text.join([x.clone() for x in all], ",")}]}") else { return Vec.new() }
+    out
+}
+
+/// A dónde lleva una dirección: `Ingress/tienda > pagos`.
+fn served_by(all: Vec<Inlet>, address: str) -> str {
+    let .Some(w) = read_address(address) else { return "no es una dirección" }
+    let .Some(h) = find_inlet(all, w) else { return "-" }
+    let rivals = if h.rivals.len() == 0 { "" } else { " (también ${std.text.join(h.rivals, ", ")})" }
+    "${h.inlet.label()} > ${std.text.join([b.name.clone() for b in h.rule.backends], "+")}$rivals"
+}
+
+const OLD: str = "2026-01-01T00:00:00Z"
+const NEW: str = "2026-06-01T00:00:00Z"
+
+test "an address loses what does not decide who serves it" {
+    let whole = read_address(" https://Tienda.com:8443/pagos/1?x=/y#z ") ?? WebAddress { host: "" }
+    assert whole == (WebAddress { secure: .Some(true), host: "tienda.com", path: "/pagos/1" })
+    let bare = read_address("tienda.com") ?? WebAddress { host: "" }
+    assert bare == (WebAddress { host: "tienda.com" }) && bare.text() == "tienda.com" && whole.text() == "tienda.com/pagos/1"
+    for text in ["", "   ", "/pagos", "https://", "dos palabras"] { assert read_address(text) is .None }
+}
+
+test "the longest path wins, by whole pieces, and an exact one before a prefix" {
+    let all = inlets([ingress_json("tienda", OLD, rules_json([rule_json("tienda.com", [("/", "Prefix", "web"), ("/pagos", "Prefix", "pagos"), ("/pagos/", "Exact", "barra"), ("/pagos", "Exact", "justo")])]))])
+    assert served_by(all, "tienda.com") == "Ingress/tienda > web"
+    assert served_by(all, "tienda.com/pagos") == "Ingress/tienda > justo"
+    assert served_by(all, "tienda.com/pagos/") == "Ingress/tienda > barra"
+    assert served_by(all, "tienda.com/pagos/1") == "Ingress/tienda > pagos"
+    assert served_by(all, "tienda.com/pagosos") == "Ingress/tienda > web"
+    assert served_by(all, "otra.com") == "-"
+}
+
+test "the most specific host wins even if it does not have the path, and the rest goes to the default backend" {
+    let default = r#""defaultBackend":{"service":{"name":"portada","port":{"name":"http"}}}"#
+    let some = ingress_json("a", OLD, rules_json([rule_json("*.tienda.com", [("/", "Prefix", "todas")]), rule_json("api.tienda.com", [("/v1", "Prefix", "api")]), rule_json("", [("/", "Prefix", "suelta")])]))
+    let all = inlets([some.clone()])
+    assert served_by(all, "x.tienda.com/v2") == "Ingress/a > todas"
+    assert served_by(all, "api.tienda.com/v1/x") == "Ingress/a > api"
+    assert served_by(all, "api.tienda.com/v2") == "-" && paths_of_host(all, "api.tienda.com") == strs(["/", "/v1"])
+    // El asterisco de un Ingress es un solo nombre, y no vale para el dominio pelado.
+    assert served_by(all, "a.b.tienda.com") == "Ingress/a > suelta" && served_by(all, "tienda.com") == "Ingress/a > suelta"
+    let more = inlets([some, ingress_json("b", OLD, default)])
+    assert served_by(more, "api.tienda.com/v2") == "Ingress/b > portada"
+    assert more[1].rules[0].backends[0].port == "http"
+}
+
+test "between two that ask for the same the older one is told, and the other one is named" {
+    let same = rules_json([rule_json("tienda.com", [("/", "Prefix", "SITIO")])])
+    let all = inlets([ingress_json("nueva", NEW, same.replace("SITIO", "dos")), ingress_json("vieja", OLD, same.replace("SITIO", "uno"))])
+    assert served_by(all, "tienda.com") == "Ingress/vieja > uno (también Ingress/nueva)"
+}
+
+test "a regular expression is assumed by how it starts" {
+    let all = inlets([ingress_json("a", OLD, rules_json([rule_json("t.com", [("/api(/|$)(.*)", "ImplementationSpecific", "api"), ("/ver", "ImplementationSpecific", "ver")])]))])
+    assert served_by(all, "t.com/api/x") == "Ingress/a > api" && served_by(all, "t.com/ver/x") == "Ingress/a > ver"
+    assert all[0].rules[0].is_pattern() && !all[0].rules[1].is_pattern()
+    assert literal_start("/a.*") == "/a" && literal_start("/a.b") == "/a.b" && literal_start("^/x") == ""
+    assert all[0].rules[0].addresses() == strs(["t.com/api"])
+}
+
+const ROUTES: str = r#"{"items":[{"metadata":{"name":"carrito","namespace":"tienda"},
+    "spec":{"parentRefs":[{"name":"entrada","namespace":"red","sectionName":"http"},{"kind":"Service","name":"malla"}],"hostnames":["*.tienda.com"],
+        "rules":[{"matches":[{"path":{"type":"PathPrefix","value":"/"}},{"path":{"type":"Exact","value":"/x"},"headers":[{"name":"a","value":"b"}]}],
+            "backendRefs":[{"name":"carrito","port":80,"weight":90},{"name":"nuevo","port":80,"weight":10,"namespace":"otro"}]},
+            {"matches":[{"path":{"type":"Exact","value":"/viejo"}}],"filters":[{"type":"RequestRedirect"}]},{}]},
+    "status":{"parents":[{"parentRef":{"name":"entrada","namespace":"red","sectionName":"http"},"conditions":[{"type":"Accepted","status":"True","reason":"Accepted"}]}]}}]}"#
+
+test "an http route: its hosts, matches, weights, redirects and what its gateway says" {
+    let all = parse_http_routes(ROUTES)?
+    let r = all[0]
+    assert r.kind == .HttpRoute && r.parents.len() == 1 && r.parents[0].section == "http" && r.parents[0].conditions[0].status == "True"
+    assert r.rules.len() == 4 && r.rules[1].demands && r.rules[2].redirects && r.rules[3].path == "/" && r.rules[3].place == "spec.rules[2]"
+    assert r.rules[0].backends[1].r#namespace == "otro" && r.rules[0].backends[0].weight == 90
+    // Aquí el asterisco vale para varios nombres.
+    assert served_by(all, "a.b.tienda.com") == "HTTPRoute/carrito > carrito+nuevo"
+    // La que pide una cabecera no gana a la que no pide nada.
+    let .Some(w) = read_address("a.tienda.com/x") else { assert false; return }
+    let .Some(h) = find_inlet(all, w) else { assert false; return }
+    assert !h.rule.demands
+    // En el mapa, solo los Services de su namespace.
+    let m = r.on_map()
+    assert m.kind == "HTTPRoute" && m.backends.len() == 2 && m.backends[0].service == "carrito" && m.backends[0].host == "*.tienda.com"
+}
+
+test "gateways, and lists with nothing in them" {
+    let g = parse_gates(r#"{"items":[{"metadata":{"name":"entrada","namespace":"red"},"spec":{"gatewayClassName":"istio","listeners":[{"name":"http","port":80,"protocol":"HTTP","hostname":"*.t.com"},{"name":"s","port":443,"protocol":"HTTPS"}]},
+        "status":{"addresses":[{"value":"1.2.3.4"}],"conditions":[{"type":"Programmed","status":"True"}]}}]}"#)?
+    assert g[0].listeners == strs(["http: HTTP 80, *.t.com", "s: HTTPS 443"]) && g[0].addresses[0] == "1.2.3.4" && g[0].conditions[0].name == "Programmed"
+    assert parse_gates(r#"{"items":[{}]}"#)?.len() == 1 && parse_http_routes(r#"{"items":[{}]}"#)?[0].rules.len() == 0
+    assert parse_ingress_inlets(r#"{"items":[{}]}"#)?[0].rules.len() == 0 && parse_slices(r#"{"items":[{}]}"#)?[0].ends.len() == 0
+}
+
+test "the addresses behind a service are counted once, and without saying so they are ready" {
+    let json = r#"{"items":[{"metadata":{"name":"a"},"endpoints":[{"addresses":["1"],"targetRef":{"name":"p1"},"conditions":{"ready":true}},{"addresses":["2"],"targetRef":{"name":"p2"},"conditions":{"ready":false}},{"addresses":["3"]}],"ports":[{"port":80}]},
+        {"metadata":{"name":"b"},"endpoints":[{"addresses":["::1"],"targetRef":{"name":"p1"}}],"ports":[]}]}"#
+    let b = Backing { backend: InletBackend { r#namespace: "t", name: "x" } }
+    b.count(parse_slices(json)?)
+    assert b.ready == 2 && b.unready == 1 && b.has_ports && b.slices.len() == 2
+}

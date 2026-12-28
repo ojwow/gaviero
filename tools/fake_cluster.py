@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.dont_write_bytecode = True  # nada de restos dentro del repositorio
+import fake_network as network  # noqa: E402
 import fake_observe as observe  # noqa: E402
 import fake_operators  # noqa: E402
 from fake_logs import LogServer  # noqa: E402
@@ -139,6 +140,9 @@ def tail(n):
     return "".join(letters[n // 27**i % 27] for i in range(5))
 
 
+NEW_HASH = "6c9f4"
+
+
 def make_pods(workloads):
     """Los pods de cada namespace. Los que tienen un problema van los primeros."""
     by_ns = {}
@@ -146,10 +150,14 @@ def make_pods(workloads):
         for i in range(w.pods):
             problem = w.problems[i] if i < len(w.problems) else None
             code = f"{n * 7919 % 0xFFFFF:05x}"
+            age = w.age
+            if w.name == "catalogo":
+                # Se está cambiando de versión: los pods de la nueva, con menos memoria, no aguantan.
+                code, age = (NEW_HASH, w.age) if problem else (code, 9 * DAY)
             name = f"{w.name}-{i}" if w.kind == "StatefulSet" else f"{w.name}-{code}-{tail(n * 1000 + i)}"
             owner = ("ReplicaSet", f"{w.name}-{code}") if w.kind == "Deployment" else (w.kind, w.name)
             node = i % 6 if w.kind == "DaemonSet" else 4 if problem else (i * 3 + len(w.name)) % 6
-            by_ns.setdefault(w.ns, []).append(Pod(w.ns, name, w.name, w.image, problem, w.age, NODES[node].name,
+            by_ns.setdefault(w.ns, []).append(Pod(w.ns, name, w.name, w.image, problem, age, NODES[node].name,
                                                owner, code if w.kind == "Deployment" else None))
     for p in LOOSE:
         by_ns.setdefault(p.ns, []).append(p)
@@ -257,10 +265,15 @@ def pod_json(p):
                   {"type": "Initialized", "status": "True", "lastTransitionTime": stamp(p.age)},
                   {"type": "ContainersReady", "status": ready, "lastTransitionTime": lost, **why},
                   {"type": "Ready", "status": ready, "lastTransitionTime": lost, **why}]
+    app = {"name": "app", "image": p.image, "ports": network.container_port(p.app), "resources": {
+        "requests": {"cpu": "100m", "memory": "256Mi"}, "limits": {"memory": "512Mi"}}}
+    if p.app == "catalogo":
+        app["env"] = [{"name": "CACHE_MB", "value": "384" if p.hash == NEW_HASH else "128"}]
+        if p.hash == NEW_HASH:
+            app["resources"]["limits"]["memory"] = "256Mi"
     return {
         "metadata": meta(p.ns, p.name, p.age, labels=labels, **owner),
-        "spec": {"nodeName": p.node, "containers": [{"name": "app", "image": p.image, "resources": {
-            "requests": {"cpu": "100m", "memory": "256Mi"}, "limits": {"memory": "512Mi"}}}], "initContainers": starters},
+        "spec": {"nodeName": p.node, "containers": [app], "initContainers": starters},
         "status": {"phase": phase, "containerStatuses": [container], "initContainerStatuses": started,
                    "conditions": conditions},
     }
@@ -444,19 +457,26 @@ class Cluster:
             items = [service_json(w) for w in here if w.kind != "DaemonSet"] + self.operators.services(ns)
             if ns in (None, "tienda"):
                 items.append({"metadata": meta("tienda", "externo", 60 * DAY), "spec": {"ports": [{"port": 443}]}})
-            return items, lambda s: s
+            only = query.get("fieldSelector", "").removeprefix("metadata.name=")
+            return [s for s in items if only in ("", s["metadata"]["name"])], lambda s: s
+        if resource in ("httproutes", "gateways"):
+            return [r for r in getattr(network, resource)(meta, stamp) if ns in (None, r["metadata"]["namespace"])], lambda r: r
+        if resource == "endpointslices":
+            services, _ = self.select("services", ns, {})
+            found = network.slices(services, pods, meta)
+            return [s for s in found if matches(query.get("labelSelector", ""), s["metadata"]["labels"])], lambda s: s
         items = [ingress_json(w.ns, w.name, f"{w.name}.example.com", [w.name])
                  for w in here if w.name.startswith("servicio-") and int(w.name[-3:]) % 3 == 0]
         for name, host, names in INGRESSES:
             behind = [w for w in here if w.name in names]
             if behind:
                 items.insert(0, ingress_json(behind[0].ns, name, host, [service_name(w) for w in behind]))
-        return items + self.operators.ingresses(ns), lambda i: i
+        return [network.served(i) for i in items + self.operators.ingresses(ns)], lambda i: i
 
 
 WORKLOADS = {"deployments": "Deployment", "statefulsets": "StatefulSet", "daemonsets": "DaemonSet"}
 FIXED = {"jobs": (JOBS, job_json), "cronjobs": (CRONS, cron_json), "horizontalpodautoscalers": (HPAS, hpa_json)}
-INGRESSES = [("tienda", "tienda.com", ("pagos-api", "catalogo", "web")), ("login", "login.tienda.com", ("login",)),
+INGRESSES = [("tienda", "tienda.com", ("pagos-api", "catalogo", "web", "ofertas")), ("login", "login.tienda.com", ("login",)),
              ("api", "api.tienda.com", ("informes",))]
 # Qué listas hay en cada grupo de la API. `metrics` es el uso de los nodos, que da metrics-server.
 RESOURCES = {
@@ -467,7 +487,7 @@ RESOURCES = {
     ("apis/autoscaling/v2", "horizontalpodautoscalers"),
     ("apis/networking.k8s.io/v1", "ingresses"),
     ("apis/metrics.k8s.io/v1beta1", "nodes"),
-}
+} | network.RESOURCES
 # `log` es el de los pods.
 NAMES = sorted({name for _, name in RESOURCES} | {"metrics", "log"} | set(fake_operators.LISTS))
 ROUTE = re.compile(r"/(?P<group>api/v1|apis/[^/]+/[^/]+)/(?:namespaces/(?P<ns>[^/]+)/)?(?P<name>[a-z0-9-]+)")

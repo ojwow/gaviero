@@ -1,0 +1,197 @@
+/// Tests de la comparación de dos pods y de lo que se concluye de ella, con los mensajes tal como los escribe Kubernetes.
+namespace venule
+
+/// Un pod de la API. `spec` y `status` se añaden a lo de siempre.
+fn side(name: str, hash: str, spec: str, status: str) -> Side {
+    let json = r#"{"items":[{"metadata":{"name":"NAME","namespace":"tienda","creationTimestamp":"2026-12-23T08:00:00Z","labels":{"app":"pagos","pod-template-hash":"HASH"}},"spec":{SPEC},"status":{STATUS}}]}"#
+    let .Ok(.Some(out)) = try parse_side(json.replace("NAME", name).replace("HASH", hash).replace("SPEC", spec).replace("STATUS", status)) else { return Side { detail: pod("ilegible", "") } }
+    out.events = .Some(Vec.new())
+    out
+}
+
+const SPEC: str = r#""nodeName":"nodo-1","containers":[{"name":"app","image":"pagos:2","resources":{"limits":{"memory":"512Mi"}}}]"#
+const FINE: str = r#""phase":"Running","conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"name":"app","ready":true,"restartCount":0,"imageID":"r/pagos@sha256:aaa","state":{"running":{"startedAt":"2026-12-23T08:00:00Z"}}}]"#
+
+fn fine() -> Side { side("pagos-a", "1", SPEC, FINE) }
+
+/// Un pod roto con este estado de su contenedor.
+fn failing(phase: str, state: str) -> Side { side("pagos-b", "1", SPEC, r#""phase":"PHASE","containerStatuses":[{"name":"app","ready":false,"restartCount":4,STATE}]"#.replace("PHASE", phase).replace("STATE", state)) }
+
+fn waiting(phase: str, reason: str, message: str) -> Side { failing(phase, r#""state":{"waiting":{"reason":"R","message":"M"}}"#.replace("R", reason).replace("M", message)) }
+
+/// Se cierra una y otra vez, y la última fue así.
+fn looping(ending: str) -> Side { failing("Running", r#""state":{"waiting":{"reason":"CrashLoopBackOff","message":"back-off 5m0s restarting failed container=app"}},"lastState":{"terminated":{E}}"#.replace("E", ending)) }
+
+/// Cada conclusión en una línea: su sello y lo que dice.
+fn concluded(all: Vec<Finding>) -> str {
+    let out: Vec<str> = Vec.new()
+    for f in all {
+        let parts: Vec<str> = f.parts.clone()
+        out.push("${if f.seal == .Proven { "+" } else { "?" }} ${fill(say_diff(.Es, f.text), parts.view_of())}")
+    }
+    std.text.join(out, "\n")
+}
+
+fn cause(s: Side) -> str { if cause_of(s) is .Some(f) { concluded([f]) } else { "-" } }
+
+fn proofs_of(s: Side) -> str { if cause_of(s) is .Some(f) { std.text.join([p.text.clone() for p in f.proofs], "\n") } else { "-" } }
+
+fn with_event(move s: Side, reason: str, message: str) -> Side {
+    let all = s.events ?? Vec.new()
+    all.push(Event { reason: reason.clone(), message: message.clone(), at: NOW, warning: true, container: "app" })
+    s.events = .Some(all)
+    s
+}
+
+fn fields_told(c: Contrast, same: bool) -> str {
+    let out: Vec<str> = Vec.new()
+    for r in c.rows { if r.same == same { out.push("${r.container}/${r.field}: ${shown_said(r.good)} | ${shown_said(r.bad)}") } }
+    std.text.join(out, "\n")
+}
+
+fn shown_said(x: Option<Shown>) -> str {
+    match x { .None => "-", .Some(.At(at)) => "@$at", .Some(.Value(v)) => value_text(.Es, v) }
+}
+
+test "out of memory is proven by how it ended, and the limit is only told if it has one" {
+    let s = looping(r#""reason":"OOMKilled","exitCode":137"#)
+    assert cause(s) == "+ El kernel cerró app por falta de memoria. Su límite es 512Mi."
+    assert proofs_of(s) == "app, lastState: OOMKilled, exit 137\napp, resources.limits.memory: 512Mi"
+    let free = s.clone()
+    free.detail.containers[0].limits = Vec.new()
+    assert cause(free) == "+ El kernel cerró app por falta de memoria. No tiene límite propio."
+}
+
+test "an image that does not come names the image and what the node said" {
+    let s = waiting("Pending", "ImagePullBackOff", "Back-off pulling image")
+    assert cause(s) == "+ El nodo no consigue la imagen de app, pagos:2."
+    let seen = with_event(s, "Failed", "Failed to pull image: not found")
+    assert proofs_of(seen) == "app, ImagePullBackOff: Back-off pulling image\nFailed: Failed to pull image: not found"
+}
+
+test "a failing probe is told apart from one that has not passed yet, and from the restart it causes" {
+    let probed = SPEC.replace("\"image\"", r#""readinessProbe":{"httpGet":{"path":"/listo","port":80}},"image""#)
+    let s = side("pagos-b", "1", probed, r#""phase":"Running","containerStatuses":[{"name":"app","ready":false,"restartCount":0,"state":{"running":{"startedAt":"2026-12-23T08:00:00Z"}}}]"#)
+    assert cause(s) == "+ app está en marcha, pero aún no ha pasado su readinessProbe."
+    let fails = with_event(s, "Unhealthy", "Readiness probe failed: HTTP probe failed with statuscode: 503")
+    assert cause(fails) == "+ app está en marcha, pero falla su readinessProbe."
+    assert proofs_of(fails) == "Unhealthy: Readiness probe failed: HTTP probe failed with statuscode: 503"
+    // Uno de antes de arrancar esta vez no prueba nada de ahora, y el de otro contenedor tampoco.
+    let old = fails.clone()
+    old.events = .Some([Event { reason: "Unhealthy", message: "Readiness probe failed: x", at: 5, container: "app" }])
+    assert cause(old).contains("aún no ha pasado")
+    let other = fails.clone()
+    other.events = .Some([Event { reason: "Unhealthy", message: "Readiness probe failed: x", at: NOW, container: "malla" }])
+    assert cause(other).contains("aún no ha pasado")
+    // Sin ninguna comprobación no se sabe nada.
+    assert cause(side("b", "1", SPEC, r#""phase":"Running","containerStatuses":[{"name":"app","ready":false,"state":{"running":{}}}]"#)) == "-"
+    let killed = with_event(looping(r#""reason":"Error","exitCode":137"#), "Killing", "Container app failed liveness probe, will be restarted")
+    assert cause(killed) == "+ El kubelet reinicia app porque falla su livenessProbe."
+}
+
+test "a crash says its signal and, if kubernetes does not know why, where to look" {
+    let s = looping(r#""reason":"Error","exitCode":139"#)
+    assert cause(s).starts_with("+ app se cierra con error (Error, exit 139). Kubernetes no guarda el motivo")
+    assert proofs_of(s).ends_with("exit 139 = 128 + 11, SIGSEGV")
+    let seen = looping(r#""reason":"Error","exitCode":1,"message":"falta PASARELA_URL""#)
+    assert cause(seen) == "+ app se cierra con error (Error, exit 1)." && proofs_of(seen).ends_with("terminationMessage: falta PASARELA_URL")
+    assert cause(looping(r#""reason":"Completed","exitCode":0"#)) == "+ app acaba sin error, y en esta carga tiene que seguir en marcha."
+    assert signal_of(1) is .None && signal_of(143) == .Some("SIGTERM")
+}
+
+test "a key, a configmap, a secret or a volume that is missing is named" {
+    assert cause(waiting("Pending", "CreateContainerConfigError", "couldn't find key url in ConfigMap tienda/pagos-config")) == "+ Falta la clave url en ConfigMap/pagos-config."
+    assert cause(waiting("Pending", "CreateContainerConfigError", r#"secret \"db\" not found"#)) == "+ No existe Secret/db."
+    assert cause(waiting("Pending", "CreateContainerConfigError", "otra cosa")) == "+ app no se puede crear con su configuración."
+    let s = waiting("Pending", "ContainerCreating", "")
+    assert cause(s) == "+ Aún está arrancando (ContainerCreating)."
+    assert cause(with_event(s.clone(), "FailedMount", "MountVolume.SetUp failed for volume \"cfg\" : configmap \"pagos\" not found")) == "+ No existe ConfigMap/pagos."
+    assert cause(with_event(s.clone(), "FailedMount", "Unable to attach or mount volumes: timed out")) == "+ Uno de sus volúmenes no se puede montar."
+    assert cause(with_event(s, "FailedCreatePodSandBox", "cni")) == "+ El nodo no consigue prepararle el entorno."
+    assert missing_in("couldn't find key") is .None && missing_in("configmap \"a") is .None && missing_in("") is .None
+}
+
+test "a pod without node, an evicted one and one that waits for its gates" {
+    let none = r#""phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable","message":"MSG"}]"#
+    assert cause(side("b", "1", SPEC, none.replace("MSG", "0/3 nodes are available: 3 Insufficient memory."))) == "+ Ningún nodo lo admite."
+    assert cause(side("b", "1", SPEC, none.replace("MSG", r#"persistentvolumeclaim \"datos\" not found"#))) == "+ No existe PersistentVolumeClaim/datos."
+    assert cause(side("b", "1", SPEC, none.replace("Unschedulable", "SchedulingGated"))).contains("schedulingGates")
+    assert cause(side("b", "1", SPEC, r#""phase":"Failed","reason":"Evicted","message":"The node was low on resource: memory.""#)) == "+ El nodo nodo-1 lo ha expulsado."
+    let gate = FINE.replace(r#""status":"True""#, r#""status":"False","reason":"ReadinessGatesNotReady","message":"falta x""#)
+    assert cause(side("b", "1", SPEC, gate)).contains("readinessGates")
+}
+
+test "an init container that fails is told before the ones that wait for it" {
+    let spec = SPEC.replace("\"containers\"", r#""initContainers":[{"name":"migrar","image":"m:1"}],"containers""#)
+    let s = side("b", "1", spec, r#""phase":"Pending","initContainerStatuses":[{"name":"migrar","ready":false,"restartCount":2,"state":{"waiting":{"reason":"CrashLoopBackOff"}},"lastState":{"terminated":{"reason":"Error","exitCode":2}}}],"containerStatuses":[{"name":"app","ready":false,"state":{"waiting":{"reason":"PodInitializing"}}}]"#)
+    assert cause(s).starts_with("+ migrar se cierra con error (Error, exit 2)")
+}
+
+test "another version is told first, and equal requests are said to be equal" {
+    let bad = looping(r#""reason":"Error","exitCode":1"#)
+    assert concluded(findings(contrast_of(.Some(fine()), bad.clone()), Vec.new(), Vec.new())).ends_with("\n+ A los dos se les pide lo mismo.")
+    let newer = side("pagos-b", "2", SPEC.replace("pagos:2", "pagos:3"), FINE.replace("true", "false").replace("True", "False"))
+    let text = concluded(findings(contrast_of(.Some(fine()), newer), Vec.new(), Vec.new()))
+    assert text.starts_with("+ Son de versiones distintas de la carga.\n") && !text.contains("lo mismo")
+    // Sin nada con lo que comparar, se dice igual lo que le pasa.
+    assert concluded(findings(contrast_of(.None, bad), Vec.new(), Vec.new())).starts_with("+ app se cierra con error")
+    assert concluded(findings(contrast_of(.None, fine()), Vec.new(), Vec.new())) == "+ pagos-a está listo."
+}
+
+test "what only coincides is a hint, and a node that is down is not" {
+    let bad = looping(r#""reason":"Error","exitCode":1"#)
+    let node = NodeRow { name: "nodo-1", roles: Vec.new(), cordoned: false, problem: "MemoryPressure", health: .Broken, cpu_total: 1, memory_total: 1 }
+    let pods: Vec<PodDetail> = [pod("a", "CrashLoopBackOff"), pod("b", "CrashLoopBackOff"), pod("c", "")]
+    pods[2].row.node = "nodo-2"
+    let text = concluded(findings(contrast_of(.None, bad.clone()), pods, [node.clone()]))
+    assert text.contains("\n? Su nodo, nodo-1, tiene MemoryPressure.\n? Los 2 pods rotos están en nodo-1")
+    // Con uno listo en el mismo nodo, o los rotos repartidos, no hay nada que decir.
+    pods[2].row.node = "nodo-1"
+    assert same_node(pods) is .None
+    pods[1].row.node = "nodo-2"
+    assert same_node(pods) is .None
+    let lost = side("b", "1", SPEC, r#""phase":"Running","containerStatuses":[{"name":"app","ready":false,"state":{"running":{}}}]"#)
+    assert concluded(findings(contrast_of(.None, lost.clone()), Vec.new(), [NodeRow { problem: "NotReady", ..node }])) == "+ Su nodo, nodo-1, está NotReady."
+    assert concluded(findings(contrast_of(.None, lost.clone()), Vec.new(), Vec.new())) == "? Nada de lo que guarda el clúster dice por qué no está listo."
+    // La misma etiqueta con otro contenido.
+    let moved = side("b", "1", SPEC, FINE.replace("aaa", "bbb").replace("true", "false").replace("True", "False"))
+    assert concluded(findings(contrast_of(.Some(fine()), moved), Vec.new(), Vec.new())).contains("? La etiqueta pagos:2 no trae lo mismo en los dos")
+}
+
+test "rows: what differs goes first, and what kubernetes gives to each pod is not a difference" {
+    let mount = r#","volumeMounts":[{"name":"kube-api-access-X","mountPath":"/var/run/secrets/kubernetes.io/serviceaccount"}],"env":[{"name":"MODO","value":"Y"},{"name":"CLAVE_TOKEN","value":"zorroY"}]}],"volumes":[{"name":"kube-api-access-X","projected":{}},{"name":"datos","persistentVolumeClaim":{"claimName":"datos-POD"}}]"#
+    let spec = SPEC.replace("}}}]", "}}$mount")
+    let a = side("pagos-a", "1", spec.replace("X", "q1").replace("Y", "uno").replace("POD", "pagos-a"), FINE)
+    let b = side("pagos-b", "1", spec.replace("X", "q2").replace("Y", "dos").replace("POD", "pagos-b").replace("nodo-1", "nodo-2"), FINE)
+    let c = contrast_of(.Some(a), b)
+    let text = fields_told(c, false)
+    assert text.contains("app/env.MODO: uno | dos") && text.contains("/nodeName: nodo-1 | nodo-2")
+    assert !text.contains("zorro") && text.contains("app/env.CLAVE_TOKEN: ")
+    assert !text.contains("kube-api-access") && !text.contains("claimName") && !text.contains("hash") && !text.contains("hostname")
+    assert c.different(true) == 2 && !c.rows[0].same && c.rows[0].asked
+    let same = fields_told(c, true)
+    assert same.contains("app/image: pagos:2 | pagos:2") && same.contains("app/resources.limits.memory: 512Mi | 512Mi") && same.contains("app/imageID: sha256:aaa | sha256:aaa")
+    // Dentro de cada parte, lo igual va detrás.
+    for i in 1..c.rows.len() { assert row_rank(c.rows[i - 1]) <= row_rank(c.rows[i]) }
+}
+
+test "a pod that is not there or a reply that is not json is not a side" {
+    assert parse_side(r#"{"items":[]}"#)? is .None
+    let wrong = try parse_side("no")
+    assert wrong is .Err(_)
+    assert parse_side(r#"{"items":[{}]}"#)? is .Some(_)
+}
+
+test "what comes from the node of each pod is not asked of it" {
+    let bound = r#""affinity":{"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[{"matchFields":[{"key":"metadata.name","operator":"In","values":["NODO"]}]}]}}},"nodeName":"NODO","containers":[]"#
+    let a = side("a", "1", bound.replace("NODO", "nodo-1"), FINE)
+    let b = side("b", "1", bound.replace("NODO", "nodo-2"), FINE)
+    b.detail.labels.push(Label { key: "topology.kubernetes.io/zone", value: "zona-b" })
+    b.asked.push(Leaf { container: "", field: "labels.topology.kubernetes.io/zone", value: FieldValue { text: "zona-b" }, raw: "zona-b" })
+    let c = contrast_of(.Some(a), b)
+    assert c.different(true) == 0
+    assert fields_told(c, false).contains("/nodeName: nodo-1 | nodo-2\n/topology.kubernetes.io/zone: - | zona-b")
+    // Una afinidad que sí se ha pedido, sí.
+    let asked = bound.replace("metadata.name", "disco").replace("matchFields", "matchExpressions")
+    assert contrast_of(.Some(side("a", "1", asked.replace("NODO", "ssd"), FINE)), side("b", "1", asked.replace("NODO", "hdd"), FINE)).different(true) > 0
+}

@@ -1,0 +1,238 @@
+/// En qué se diferencian dos pods de la misma carga: lo que se les pide, campo a campo, y cómo están. Función pura; qué
+/// quiere decir está en `findings.blood`.
+namespace venule
+
+/// Uno de los dos pods que se comparan, como lo da el clúster.
+struct Side {
+    detail: PodDetail,
+    /// La etiqueta que dice de qué versión de su carga es, y su valor; vacía si no la lleva.
+    revision: Label = Label { key: "", value: "" },
+    /// `.None` si no se han podido leer.
+    events: Option<Vec<Event>> = .None,
+    /// Los contenedores que tienen `readinessProbe` y los que tienen `startupProbe`.
+    readiness: Vec<str> = Vec.new(),
+    startup: Vec<str> = Vec.new(),
+    /// Lo que se le pide, en datos sueltos. Solo hace falta para comparar.
+    asked: Vec<Leaf> = Vec.new(),
+}
+
+/// Lo que vale un campo en uno de los dos.
+@derive(Eq)
+enum Shown {
+    Value(FieldValue),
+    /// Una hora, en segundos Unix.
+    At(i64),
+}
+
+/// Un campo de los dos pods. Sin `good` o sin `bad`, ese no lo tiene.
+struct DiffRow {
+    /// El contenedor en el que está; vacío si es del pod.
+    container: str,
+    /// Con los nombres de la API; vacío si lo que cambia es que haya ese contenedor.
+    field: str,
+    good: Option<Shown>,
+    bad: Option<Shown>,
+    same: bool,
+    /// Es de lo que se le pide (su `spec`) y no de cómo está.
+    asked: bool,
+}
+
+/// Los dos pods y sus campos: los de su `spec` y luego cómo están; en cada parte, primero lo distinto.
+struct Contrast {
+    /// Sin él no hay con qué comparar, pero lo que le pasa al otro se dice igual.
+    good: Option<Side>,
+    bad: Side,
+    rows: Vec<DiffRow> = Vec.new(),
+}
+
+fn contrast_of(move good: Option<Side>, move bad: Side) -> Contrast {
+    let rows: Vec<DiffRow> = Vec.new()
+    if good is .Some(g) {
+        rows = asked_rows(g, bad)
+        rows.append_move(standing_rows(g, bad))
+        // De dos grupos de filas ya ordenados, lo igual va al final del suyo.
+        rows.sort_by { (a: DiffRow, b: DiffRow) -> std.Ordering => row_rank(a).cmp(row_rank(b)) }
+        g.asked.clear()
+    }
+    bad.asked.clear()
+    Contrast { good, bad, rows }
+}
+
+fn row_rank(r: DiffRow) -> u8 { (if r.asked { 0u8 } else { 2 }) + if r.same { 1u8 } else { 0 } }
+
+/// Los campos distintos de una parte.
+fn Contrast.different(c: Contrast, asked: bool) -> u64 {
+    let n: u64 = 0
+    for r in c.rows { if r.asked == asked && !r.same { n += 1 } }
+    n
+}
+
+fn Contrast.equal(c: Contrast) -> u64 {
+    let n: u64 = 0
+    for r in c.rows { if r.same { n += 1 } }
+    n
+}
+
+// Lo que se les pide.
+
+/// Lo que Kubernetes o su red ponen distinto a cada pod de la misma carga: no lo ha pedido nadie.
+const OWN_LABELS: [str; 4] = ["labels.pod-template-hash", "labels.controller-revision-hash", "labels.statefulset.kubernetes.io/pod-name", "labels.apps.kubernetes.io/pod-index"]
+const OWN_NOTES: [str; 5] = ["annotations.cni.projectcalico.org/", "annotations.k8s.v1.cni.cncf.io/", "annotations.k8s.ovn.org/", "annotations.kubernetes.io/config.", "annotations.cloud.google.com/cluster_autoscaler"]
+/// Las etiquetas de su nodo que Kubernetes copia en el pod: dicen dónde ha caído.
+const NODE_LABELS: [str; 2] = ["topology.kubernetes.io/region", "topology.kubernetes.io/zone"]
+/// El nodo se dice aparte, y el nombre del equipo es el del pod.
+const OWN_FIELDS: [str; 2] = ["nodeName", "hostname"]
+
+fn is_own_field(field: str) -> bool {
+    if is_one_of(OWN_LABELS, field) || is_one_of(OWN_FIELDS, field) { return true }
+    for start in OWN_NOTES { if field.starts_with(start) { return true } }
+    for name in NODE_LABELS { if field == "labels.$name" { return true } }
+    // El volumen con la cuenta de servicio acaba en unas letras al azar.
+    field.contains("kube-api-access-") || field.starts_with("volumeMounts./var/run/secrets/kubernetes.io/serviceaccount.")
+}
+
+/// El nodo al que ata a cada pod su DaemonSet.
+fn is_bound_node(field: str, v: Option<FieldValue>) -> bool {
+    let .Some(x) = v else { return true }
+    field.starts_with("affinity.nodeAffinity.required") && x.text.contains("matchFields") && x.text.contains("metadata.name")
+}
+
+/// Un valor que solo cambia porque lleva dentro el nombre de su pod, como el volumen de cada uno de un StatefulSet, o el
+/// nodo que le toca.
+fn only_names(c: Change, good: PodRow, bad: PodRow) -> bool {
+    if is_bound_node(c.field, c.before) && is_bound_node(c.field, c.after) { return true }
+    let .Some(x) = c.before else { return false }
+    let .Some(y) = c.after else { return false }
+    if x.secret || y.secret { return false }
+    good.name != "" && bad.name != "" && x.text.replace(good.name, "\u{1}") == y.text.replace(bad.name, "\u{1}")
+}
+
+fn asked_rows(good: Side, bad: Side) -> Vec<DiffRow> {
+    let out: Vec<DiffRow> = Vec.new()
+    for c in leaf_changes(good.asked, bad.asked) {
+        if is_own_field(c.field) || only_names(c, good.detail.row, bad.detail.row) { continue }
+        out.push(DiffRow { container: c.container.clone(), field: c.field.clone(), good: shown_value(c.before), bad: shown_value(c.after), same: false, asked: true })
+    }
+    for l in equal_leaves(good.asked, bad.asked) {
+        if l.field == "" || is_own_field(l.field) { continue }
+        // Una lista sin claves da un dato por elemento: van juntos.
+        let n = out.len()
+        if n > 0 && out[n - 1].same && out[n - 1].field == l.field && out[n - 1].container == l.container && out[n - 1].good is .Some(.Value(v)) {
+            let joined: Option<Shown> = .Some(Shown.Value(FieldValue { text: "${v.text} ${l.value.text}", reference: v.reference, secret: v.secret || l.value.secret }))
+            out[n - 1].good = joined.clone()
+            out[n - 1].bad = joined
+            continue
+        }
+        let value: Option<Shown> = .Some(Shown.Value(l.value.clone()))
+        out.push(DiffRow { container: l.container.clone(), field: l.field.clone(), good: value.clone(), bad: value, same: true, asked: true })
+    }
+    out
+}
+
+fn shown_value(v: Option<FieldValue>) -> Option<Shown> { if v is .Some(x) { .Some(Shown.Value(x.clone())) } else { .None } }
+
+// Cómo están.
+
+fn word_value(text: str) -> Option<Shown> { if text == "" { .None } else { .Some(Shown.Value(FieldValue { text: text.clone() })) } }
+
+fn standing_rows(good: Side, bad: Side) -> Vec<DiffRow> {
+    let out: Vec<DiffRow> = Vec.new()
+    let a = good.detail
+    let b = bad.detail
+    let revision = if bad.revision.key != "" { bad.revision.key.clone() } else { good.revision.key.clone() }
+    if revision != "" { add_row(mut out, "", revision, word_value(good.revision.value), word_value(bad.revision.value)) }
+    add_row(mut out, "", "nodeName", word_value(a.row.node), word_value(b.row.node))
+    for name in NODE_LABELS { add_row(mut out, "", name, word_value(label_value(a.labels, name) ?? ""), word_value(label_value(b.labels, name) ?? "")) }
+    add_row(mut out, "", "creationTimestamp", .Some(Shown.At(a.row.created_at)), .Some(Shown.At(b.row.created_at)))
+    add_row(mut out, "", "phase", word_value(a.phase), word_value(b.phase))
+    let names: Vec<str> = Vec.new()
+    for c in a.conditions { if !names.contains(c.name) { names.push(c.name.clone()) } }
+    for c in b.conditions { if !names.contains(c.name) { names.push(c.name.clone()) } }
+    for name in names {
+        // Casi siempre dice lo mismo que `Ready`.
+        if name == "ContainersReady" && condition_value(a, name) == condition_value(a, "Ready") && condition_value(b, name) == condition_value(b, "Ready") { continue }
+        add_row(mut out, "", "conditions.$name", condition_value(a, name), condition_value(b, name))
+    }
+
+    let containers: Vec<str> = Vec.new()
+    for c in b.containers { containers.push(c.name.clone()) }
+    for c in a.containers { if !containers.contains(c.name) { containers.push(c.name.clone()) } }
+    for name in containers {
+        let x = a.container(name)
+        let y = b.container(name)
+        add_row(mut out, name, "state", state_value(x), state_value(y))
+        add_row(mut out, name, "lastState", last_value(x), last_value(y))
+        add_row(mut out, name, "restartCount", restarts_value(x), restarts_value(y))
+        add_row(mut out, name, "imageID", digest_value(x), digest_value(y))
+    }
+    out
+}
+
+fn add_row(mut out: Vec<DiffRow>, container: str, field: str, good: Option<Shown>, bad: Option<Shown>) {
+    if good is .None && bad is .None { return }
+    out.push(DiffRow { container: container.clone(), field: field.clone(), same: good == bad, good: good.clone(), bad: bad.clone(), asked: false })
+}
+
+fn PodDetail.container(p: PodDetail, name: str) -> Option<ContainerRow> {
+    for c in p.containers { if c.name == name { return .Some(c.clone()) } }
+    .None
+}
+
+fn condition_value(p: PodDetail, name: str) -> Option<Shown> {
+    let .Some(c) = p.condition(name) else { return .None }
+    word_value(if c.reason == "" { c.status.clone() } else { "${c.status}, ${c.reason}" })
+}
+
+fn state_value(c: Option<ContainerRow>) -> Option<Shown> { if c is .Some(x) { word_value(container_word(x).0) } else { .None } }
+
+fn last_value(c: Option<ContainerRow>) -> Option<Shown> {
+    let .Some(x) = c else { return .None }
+    if x.last is .Some(end) { word_value(ending_words(end)) } else { .None }
+}
+
+fn restarts_value(c: Option<ContainerRow>) -> Option<Shown> { if c is .Some(x) { word_value("${x.restarts}") } else { .None } }
+
+fn digest_value(c: Option<ContainerRow>) -> Option<Shown> { if c is .Some(x) { word_value(x.digest) } else { .None } }
+
+// Del JSON de la API.
+
+/// El pod de una lista que solo lo trae a él, sin sus eventos; `.None` si ya no está.
+fn parse_side(json: str) -> Option<Side> fails { ParseError } {
+    let details = parse_pod_details(json)?
+    if details.len() == 0 { return .None }
+    let raw: ApiList<ApiRawPod> = decode_list<ApiRawPod>(json)?
+    .Some(side_of(details[0], raw.items.all[0]))
+}
+
+fn side_of(detail: PodDetail, raw: ApiRawPod) -> Side {
+    let out = Side { detail: detail.clone() }
+    for key in ["pod-template-hash", "controller-revision-hash"] {
+        for l in detail.labels { if l.key == key && out.revision.key == "" { out.revision = l.clone() } }
+    }
+    let meta = raw.metadata ?? ApiRawMeta {}
+    if meta.labels is .Some(v) { flatten(v, Place { field: "labels" }, mut out.asked) }
+    if meta.annotations is .Some(v) { flatten(v, Place { field: "annotations" }, mut out.asked) }
+    let .Some(spec) = raw.spec else { return out }
+    flatten(spec, Place {}, mut out.asked)
+    for list in ["containers", "initContainers"] {
+        if spec.get_view(list) is .Some(.List { items }) {
+            for c in items.view_of() {
+                if c.get_view("readinessProbe") is .Some(.Object { .. }) { out.readiness.push(text_at(c, "name")) }
+                if c.get_view("startupProbe") is .Some(.Object { .. }) { out.startup.push(text_at(c, "name")) }
+            }
+        }
+    }
+    out
+}
+
+@derive(std.Json)
+struct ApiRawPod {
+    metadata: Option<ApiRawMeta> = .None,
+    spec: Option<std.json.Value> = .None,
+}
+
+@derive(std.Json)
+struct ApiRawMeta {
+    labels: Option<std.json.Value> = .None,
+    annotations: Option<std.json.Value> = .None,
+}

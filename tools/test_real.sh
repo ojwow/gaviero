@@ -189,6 +189,9 @@ expect '^lista Nodos 0 El clúster no ofrece el uso de los nodos.$'
 expect '^fallo sin-sitio pods .* is forbidden: exceeded quota: cuota'
 expect '^mapa pagos.example tienda.example pagos-api pagos-api pagos-api-[^ ]* pagos-api-[^ ]* pagos-api-[^ ]*$'
 # Los dos Ingress, el Service, el autoescalado, el Deployment y sus pods.
+# Sin nodos no hay ningún pod listo, y nadie atiende los Ingress. Un clúster sin Gateway API no es un fallo.
+expect '^angio tienda.example/pagos cortado Deployment/pagos-api$'
+expect '^angio catalogo.example cortado Deployment/catalogo$'
 expect '^mapa catalogo.example tienda.example catalogo catalogo catalogo catalogo-[^ ]* catalogo-[^ ]*$'
 grep -q '^aviso' "$tmp/out" && fail "avisa sin motivo"
 
@@ -254,7 +257,8 @@ with open(sys.argv[1], encoding="utf-8") as log:
 for (verb, resource, code), n in sorted(seen.items(), key=str):
     print(verb, resource, code, n)
 allowed = {"deployments", "statefulsets", "daemonsets", "jobs", "cronjobs", "horizontalpodautoscalers", "nodes",
-           "pods", "services", "ingresses", "events", "replicasets", "controllerrevisions", "secrets de Helm"}
+           "pods", "services", "ingresses", "events", "replicasets", "controllerrevisions",
+           "httproutes", "gateways", "endpointslices", "secrets de Helm"}
 sys.exit(not seen or any(v != "list" or r not in allowed for v, r, _ in seen))
 PY
 cat "$tmp/out"

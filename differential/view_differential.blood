@@ -1,0 +1,427 @@
+/// Diferencial en pantalla: con qué se compara, lo que se concluye con sus pruebas debajo y la tabla de campos.
+namespace venule
+
+const PROOF_H: f32 = 20.0
+/// Entre una conclusión y la siguiente, y por encima y por debajo de cada fila.
+const FINDING_GAP: f32 = 14.0
+const DIFF_ROW_PAD: f32 = 5.0
+const DIFF_HEAD_H: f32 = 38.0
+const DIFF_BUTTON_W: f32 = 330.0
+/// Letras de un valor que se enseñan, y de una prueba.
+const MAX_VALUE: u32 = 400
+/// Las filas del desplegable que se ven a la vez, como mucho.
+const DIFF_OPTIONS: f32 = 12.0
+
+fn diff_id() -> ui.Id { body_id().child("differential") }
+
+fn diff_bar_id() -> ui.Id { diff_id().child("page").child("bar") }
+
+fn diff_pod_id(side: DiffSide) -> ui.Id { diff_bar_id().child(diff_side_key(side)).child("in").child("button") }
+
+fn diff_equal_id() -> ui.Id { diff_bar_id().child("equal").child("in").child("button") }
+
+fn diff_body_id() -> ui.Id { diff_id().child("page").child("body") }
+
+fn diff_option_id(pod: str) -> ui.Id { diff_id().child("menu").child("place").child("panel").child("options").child("/$pod") }
+
+fn diff_side_key(side: DiffSide) -> str { if side == .Good { "good" } else { "bad" } }
+
+/// Una pieza de la página, ya repartida en renglones, y dónde empieza.
+struct DiffPiece {
+    kind: DiffKind,
+    y: f32,
+    h: f32,
+}
+
+enum DiffKind {
+    Finding { seal: Seal, lines: Vec<str>, proofs: Vec<str> },
+    Quiet { lines: Vec<str> },
+    /// El nombre de una parte de la tabla. La primera lleva además los de las columnas.
+    Head { text: str, columns: bool },
+    Row { name: Vec<str>, good: Vec<str>, bad: Vec<str>, same: bool, lone: bool },
+}
+
+/// Los anchos de la tabla: el campo y cada uno de los dos valores.
+struct DiffColumns {
+    name: f32,
+    value: f32,
+}
+
+fn diff_columns(w: f32) -> DiffColumns {
+    let name = std.f32.floor(std.f32.min(w * 0.3, 300.0))
+    DiffColumns { name, value: std.f32.floor((w - name) / 2.0) }
+}
+
+/// El campo como se llama en la API, con su contenedor delante si hay varios.
+fn diff_name(lang: Lang, r: DiffRow, several: bool) -> str {
+    let change = Change { container: r.container.clone(), field: r.field.clone(), before: .None, after: .None }
+    if r.asked { return change_name(lang, change, several) }
+    if several && r.container != "" { fill(tr(lang, .InContainer), [clean(r.container), clean(r.field)]) } else { clean(r.field) }
+}
+
+fn diff_value(s: State, x: Option<Shown>) -> str {
+    match x {
+        .None => say_diff(s.lang, .Absent),
+        .Some(.At(at)) => ago_text(s, .Some(at)),
+        .Some(.Value(v)) => shorten(value_text(s.lang, v), MAX_VALUE),
+    }
+}
+
+/// Los dos valores de una fila. De dos textos largos, lo que cambia.
+fn diff_values(s: State, r: DiffRow) -> (str, str) {
+    if r.good is .Some(.Value(x)) && r.bad is .Some(.Value(y)) && !x.secret && !y.secret && !r.same {
+        let (a, b) = changed_part(x.text, y.text)
+        // Un espacio o un salto de más no se ve: así, sí.
+        if clean(a) == clean(b) && x.reference == y.reference { a = std.json.encode(x.text); b = std.json.encode(y.text) }
+        return (diff_value(s, .Some(Shown.Value(FieldValue { text: a, ..x }))), diff_value(s, .Some(Shown.Value(FieldValue { text: b, ..y }))))
+    }
+    // De dos secretos distintos se dice eso, y no que los dos están ocultos.
+    if !r.same && r.good is .Some(.Value(x)) && r.bad is .Some(.Value(y)) && x.secret && y.secret { return (tr(s.lang, .HiddenValue), tr(s.lang, .ValueChanges)) }
+    (diff_value(s, r.good), diff_value(s, r.bad))
+}
+
+fn proof_line(s: State, p: Evidence) -> str {
+    let text = shorten(clean(p.text), MAX_MESSAGE)
+    if p.at == 0 { text } else { "$text (${ago_exact(s.lang, p.at, s.now())})" }
+}
+
+fn seal_word(lang: Lang, seal: Seal) -> str { say_diff(lang, if seal == .Proven { .Proven } else { .Hint }) }
+
+/// Lo que ocupa el sello, igual en los dos para que los textos queden alineados.
+fn seal_width(mut v: ui.View<Msg>, s: State) -> f32 {
+    let font = s.theme.strong(SMALL_PT)
+    std.f32.max(text_width(mut v, seal_word(s.lang, .Proven), font), text_width(mut v, seal_word(s.lang, .Hint), font)) + 16.0
+}
+
+/// Todo lo que hay debajo de la barra, y lo que mide.
+fn diff_pieces(s: State, mut v: ui.View<Msg>, w: f32) -> (Vec<DiffPiece>, f32) {
+    let t = s.theme
+    let font = t.font(TEXT_PT)
+    let tab = s.detail.differential
+    let kinds: Vec<(DiffKind, f32)> = Vec.new()
+    if tab.error is .Some(e) && s.outage() is .None {
+        let said = message(s.lang, e)
+        if tab.contrast.is_some() { said = "$said ${say_diff(s.lang, .OldReading)}" }
+        let lines = break_text(mut v, said, w, font)
+        let h = lines.len().to_f32() * LINE_H + FINDING_GAP
+        kinds.push((DiffKind.Quiet { lines }, h))
+    }
+    if tab.contrast is .Some(c) {
+        let room = w - seal_width(mut v, s) - 12.0
+        for f in tab.findings {
+            let parts: Vec<str> = [clean(p) for p in f.parts]
+            let lines = break_text(mut v, fill(say_diff(s.lang, f.text), parts.view_of()), room, t.strong(TEXT_PT))
+            let proofs: Vec<str> = Vec.new()
+            for p in f.proofs { proofs.append_move(break_text(mut v, proof_line(s, p), room, t.mono(SMALL_PT))) }
+            let h = lines.len().to_f32() * LINE_H + proofs.len().to_f32() * PROOF_H + FINDING_GAP
+            kinds.push((DiffKind.Finding { seal: f.seal, lines, proofs }, h))
+        }
+        let notes: Vec<str> = Vec.new()
+        if c.bad.events is .None { notes.push(say_diff(s.lang, .NoEventsRead)) }
+        if c.good is .None { notes.push(say_diff(s.lang, .NoReference)) }
+        for n in notes {
+            let lines = break_text(mut v, n, w, font)
+            let h = lines.len().to_f32() * LINE_H + FINDING_GAP
+            kinds.push((DiffKind.Quiet { lines }, h))
+        }
+        if c.good.is_some() { add_diff_rows(s, mut v, c, w, mut kinds) }
+    }
+    let out: Vec<DiffPiece> = Vec.new()
+    let y: f32 = 0.0
+    for k in kinds {
+        out.push(DiffPiece { kind: k.0.clone(), y, h: k.1 })
+        y += k.1
+    }
+    (out, y)
+}
+
+fn add_diff_rows(s: State, mut v: ui.View<Msg>, c: Contrast, w: f32, mut kinds: Vec<(DiffKind, f32)>) {
+    let t = s.theme
+    let columns = diff_columns(w)
+    let several = c.bad.detail.containers.len() > 1
+    for asked in [true, false] {
+        kinds.push((DiffKind.Head { text: say_diff(s.lang, if asked { .AskedPart } else { .StandingPart }), columns: asked }, DIFF_HEAD_H))
+        if c.different(asked) == 0 { kinds.push((DiffKind.Quiet { lines: [say_diff(s.lang, .NothingAsked)] }, LINE_H + 2.0 * DIFF_ROW_PAD)) }
+        for r in c.rows {
+            if r.asked != asked || (r.same && !s.detail.differential.equal) { continue }
+            let (a, b) = diff_values(s, r)
+            let name = break_text(mut v, diff_name(s.lang, r, several), columns.name - FIELD_SPACE, t.font(TEXT_PT))
+            let good = break_text(mut v, a, columns.value - FIELD_SPACE, t.mono(SMALL_PT))
+            let bad = break_text(mut v, b, columns.value - FIELD_SPACE, t.mono(SMALL_PT))
+            let n = std.num.max(name.len(), std.num.max(good.len(), bad.len()))
+            kinds.push((DiffKind.Row { name, good, bad, same: r.same, lone: r.good is .None || r.bad is .None }, n.to_f32() * LINE_H + 2.0 * DIFF_ROW_PAD))
+        }
+    }
+}
+
+/// Lo que se dice en vez de la página cuando no hay nada que comparar.
+fn diff_empty(s: State) -> Option<str> {
+    let tab = s.detail.differential
+    if tab.contrast.is_some() || tab.error.is_some() { return .None }
+    let .Some(g) = s.detail.graph else { return .Some(say_diff(s.lang, .Reading)) }
+    if g.blind(.Pods) is .Some(e) { return .Some(message(s.lang, e)) }
+    if g.pods.len() == 0 { return .Some(say_diff(s.lang, .NoPodsYet)) }
+    if tab.bad == "" && !tab.pending && pair_for(g.pods, tab).1 == "" { return .Some(say_diff(s.lang, .AllFine)) }
+    .Some(say_diff(s.lang, .Reading))
+}
+
+fn draw_differential(s: State, mut v: ui.View<Msg>, area: Area) {
+    let t = s.theme
+    let w = area.w - 2.0 * area.pad
+    let bar = diff_bar(s, mut v, w)
+    let bar_h = tools_bottom(bar)
+    let h = std.f32.max(area.h - bar_h - TITLE_GAP, 0.0)
+    v.stack("differential", ui.Box { h: .Fixed(area.h) }) { mut v =>
+        v.col("page", ui.Box { h: .Fill, pad: ui.Insets.xy(area.pad, 0.0) }) { mut v =>
+            draw_diff_bar(s, mut v, t, bar, bar_h)
+            v.spacer("gap", .Fill, .Fixed(TITLE_GAP))
+            if diff_empty(s) is .Some(text) {
+                let quiet = v.style(ui.Style { font: t.font(TEXT_PT), color: .Some(t.muted) })
+                let lines = break_text(mut v, text, w, t.font(TEXT_PT))
+                for i in 0..lines.len() { v.text_box("empty-$i", lines[i], .Fixed(w), .Fixed(LINE_H), quiet) }
+            } else {
+                draw_diff_body(s, mut v, t, w, h)
+            }
+        }
+        if s.detail.differential.menu is .Some(side) {
+            for b in bar { if b.key == diff_side_key(side) { draw_diff_menu(s, mut v, t, side, area.pad + b.x, b.y, area) } }
+        }
+    }
+}
+
+// La barra.
+
+struct DiffTool {
+    key: str,
+    x: f32,
+    y: f32,
+    w: f32,
+}
+
+fn tools_bottom(bar: Vec<DiffTool>) -> f32 { if bar.len() == 0 { 0.0 } else { bar[bar.len() - 1].y + CONTROL_H } }
+
+fn equal_text(s: State) -> str {
+    let n: u64 = if s.detail.differential.contrast is .Some(c) { c.equal() } else { 0 }
+    fill(say_diff(s.lang, .AlsoEqual), ["$n"])
+}
+
+/// «Comparar», un pod, «con», el otro, y la casilla. Lo que no cabe pasa a otra línea.
+fn diff_bar(s: State, mut v: ui.View<Msg>, room: f32) -> Vec<DiffTool> {
+    let font = s.theme.font(TEXT_PT)
+    let has_rows = s.detail.differential.contrast is .Some(c) && c.good.is_some()
+    let widths: Vec<(str, f32)> = [
+        ("compare", text_width(mut v, say_diff(s.lang, .Compare), font)),
+        ("good", diff_button_width(s, mut v, .Good)),
+        ("with", text_width(mut v, say_diff(s.lang, .With), font)),
+        ("bad", diff_button_width(s, mut v, .Bad)),
+    ]
+    if has_rows { widths.push(("equal", text_width(mut v, equal_text(s), font) + 26.0)) }
+    let out: Vec<DiffTool> = Vec.new()
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    for i in 0..widths.len() {
+        let (key, w) = (widths[i].0.clone(), widths[i].1)
+        // La palabra va siempre con el botón de detrás.
+        let whole = if (key == "compare" || key == "with") && i + 1 < widths.len() { w + 8.0 + widths[i + 1].1 } else { w }
+        if x > 0.0 && x + whole > room {
+            x = 0.0
+            y += TOOL_LINE
+        }
+        out.push(DiffTool { key, x, y, w: std.f32.min(w, room) })
+        x += w + if i % 2 == 0 { 8.0 } else { TOOL_GAP }
+    }
+    out
+}
+
+fn diff_button_text(s: State, side: DiffSide) -> str {
+    let name = s.compared(side)
+    if name != "" { clean(name) } else if side == .Good { say_diff(s.lang, .NobodyReady) } else { say_diff(s.lang, .PickOne) }
+}
+
+fn diff_button_width(s: State, mut v: ui.View<Msg>, side: DiffSide) -> f32 {
+    std.f32.min(text_width(mut v, diff_button_text(s, side), s.theme.font(TEXT_PT)) + 42.0, DIFF_BUTTON_W)
+}
+
+fn draw_diff_bar(s: State, mut v: ui.View<Msg>, t: Theme, bar: Vec<DiffTool>, h: f32) {
+    v.stack("bar", ui.Box { h: .Fixed(h) }) { mut v =>
+        for b in bar {
+            v.row(b.key, ui.Box { w: .Fixed(b.x + b.w), h: .Fixed(b.y + CONTROL_H), align: .Center, pad: ui.Insets { left: b.x, top: b.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+                match b.key {
+                    "compare" => cell(mut v, "word", say_diff(s.lang, .Compare), b.w, t.font(TEXT_PT), t.muted, .Left),
+                    "with" => cell(mut v, "word", say_diff(s.lang, .With), b.w, t.font(TEXT_PT), t.muted, .Left),
+                    "equal" => {
+                        let on = s.detail.differential.equal
+                        check(mut v, t, diff_equal_id(), equal_text(s), on, Msg.Differential(.Equal(!on)))
+                    },
+                    _ => {
+                        let side: DiffSide = if b.key == "good" { .Good } else { .Bad }
+                        arrow_button(mut v, t, diff_pod_id(side), diff_button_text(s, side), b.w, s.detail.differential.menu == .Some(side), Msg.Differential(.Menu(.Some(side))))
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// Los pods que se ofrecen, cada uno con cómo está: el de un lado o del otro, lo que más se busca primero.
+fn diff_options(s: State, side: DiffSide) -> Vec<(str, str)> {
+    let pods = s.own_pods()
+    let out: Vec<(str, str)> = Vec.new()
+    for ready in [side == .Good, side != .Good] {
+        for p in pods {
+            if (p.class() == .Ready) != ready { continue }
+            let word = p.standing().1
+            out.push((p.row.name.clone(), if word == "" { "Ready" } else { clean(word) }))
+        }
+    }
+    out
+}
+
+/// Las opciones, debajo de su botón, que está en (`x`, `y`) dentro de la pestaña.
+fn draw_diff_menu(s: State, mut v: ui.View<Msg>, t: Theme, side: DiffSide, x: f32, y: f32, area: Area) {
+    let options = diff_options(s, side)
+    let count = options.len()
+    let font = t.font(TEXT_PT)
+    let w = std.f32.min(460.0, area.w - 2.0 * area.pad)
+    let left = std.f32.max(std.f32.min(x, area.w - area.pad - w), area.pad)
+    let height = std.f32.max(std.f32.min(std.f32.min(count.to_f32(), DIFF_OPTIONS) * OPTION_H, area.h - y - CONTROL_H - 2.0 * MENU_PAD - 12.0), OPTION_H)
+    let scroll = clamp_scroll(s.detail.differential.menu_scroll, count, OPTION_H, height)
+    let close = Msg.Differential(.Menu(.None))
+    v.stack("menu", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        v.key(.Escape, ui.Mods {}, close.clone())
+        v.rect("outside", ui.Box { h: .Fill })
+        v.on_click(close.clone())
+        v.decorative()
+        let place = ui.Insets { left, top: y + CONTROL_H + 4.0, right: 0.0, bottom: 0.0 }
+        let panel = v.style(ui.Style { radius: RADIUS, pad: ui.Insets.all(MENU_PAD), ..floating(t) })
+        let at = list_window(count, OPTION_H, scroll, height)
+        v.col("place", ui.Box { pad: place }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(w), style: panel }) { mut v =>
+                v.list("options", ui.Box { h: .Fixed(height), style: v.style(ui.Style { clip_children: true }) }, at) { mut v =>
+                    for i in at.first..at.end {
+                        let on = options[i].0 == s.compared(side)
+                        let face = if on { t.strong(TEXT_PT) } else { font }
+                        let item = v.style(ui.Style {
+                            font: face, pad: ui.Insets.xy(8.0, 5.0), radius: 3.0, bg: .Some(if on { t.sur } else { t.bg }), hover_bg: .Some(t.sur),
+                            color: .Some(t.ink), border_w: 2.0, border: .Some(ui.Color.clear()), pressed_border: .Some(t.muted),
+                        })
+                        let text = fit(mut v, "${clean(options[i].0)}, ${options[i].1}", face, w - 2.0 * MENU_PAD - 20.0)
+                        v.button_box("/${options[i].0}", text, .Fill, .Fixed(OPTION_H), item, Msg.Differential(.Pick(side, options[i].0.clone())))
+                        v.describe(if on { ui.SELECTED } else { 0 }, "")
+                        v.on_input { move e => diff_option_input(e, side, options, i, scroll, height) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn diff_option_input(e: ui.InputEvent, side: DiffSide, options: Vec<(str, str)>, i: u64, scroll: f32, height: f32) -> ui.Reply<Msg> {
+    let count = options.len()
+    if e.kind is .Wheel { dy, .. } {
+        let y = clamp_scroll(scroll + dy, count, OPTION_H, height)
+        return if y == scroll { .Pass } else { .Send(Msg.Differential(.ScrollMenu(y))) }
+    }
+    // El tabulador da la vuelta entre las opciones.
+    let to: Option<u64> = if e.kind is .Key { key: .Tab, .. } { .Some((i + (if e.mods.shift { count - 1 } else { 1 })) % count) } else { key_target(e.kind, i, count, page_size(OPTION_H, height)) }
+    if to is .Some(n) { .Send(Msg.Differential(.MenuAt(side, options[n].0.clone(), reveal(n, OPTION_H, scroll, height)))) } else { .Pass }
+}
+
+// La página.
+
+fn draw_diff_body(s: State, mut v: ui.View<Msg>, t: Theme, w: f32, h: f32) {
+    let (pieces, all) = diff_pieces(s, mut v, w)
+    let end = std.f32.max(all + 16.0 - h, 0.0)
+    let scroll = std.f32.clamp(s.detail.differential.scroll, 0.0, end)
+    let at = ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - scroll, sticky: .None, count: 1 }
+    v.list("body", ui.Box { h: .Fixed(h), style: v.style(ui.Style { clip_children: true, focus_for: diff_body_id() }) }, at) { mut v =>
+        v.stack("all", ui.Box { h: .Fixed(std.f32.max(all + 16.0, h)) }) { mut v =>
+            for i in 0..pieces.len() {
+                let p = pieces[i]
+                // Lo que no se ve no se declara.
+                if p.y + p.h < scroll || p.y > scroll + h { continue }
+                v.col("piece-$i", ui.Box { pad: ui.Insets { left: 0.0, top: p.y, right: 0.0, bottom: 0.0 } }) { mut v => draw_piece(s, mut v, t, p, w) }
+            }
+        }
+    }
+    v.on_input { move e => diff_input(e, scroll, end, h) }
+}
+
+fn draw_piece(s: State, mut v: ui.View<Msg>, t: Theme, p: DiffPiece, w: f32) {
+    let quiet = v.style(ui.Style { font: t.font(TEXT_PT), color: .Some(t.muted) })
+    match p.kind {
+        .Finding { seal, lines, proofs } => {
+            let side = seal_width(mut v, s)
+            let room = w - side - 12.0
+            v.row("finding", ui.Box { h: .Fixed(p.h), gap: 12.0 }) { mut v =>
+                v.col("seal", ui.Box { w: .Fixed(side) }) { mut v => draw_seal(mut v, t, seal, seal_word(s.lang, seal), side) }
+                v.col("said", ui.Box { w: .Fixed(room) }) { mut v =>
+                    let strong = v.style(ui.Style { font: t.strong(TEXT_PT), color: .Some(t.ink) })
+                    let mono = v.style(ui.Style { font: t.mono(SMALL_PT), color: .Some(t.muted) })
+                    for i in 0..lines.len() { v.text_box("line-$i", lines[i], .Fixed(room), .Fixed(LINE_H), strong) }
+                    for i in 0..proofs.len() { v.text_box("proof-$i", proofs[i], .Fixed(room), .Fixed(PROOF_H), mono) }
+                }
+            }
+        },
+        .Quiet { lines } => for i in 0..lines.len() { v.text_box("quiet-$i", lines[i], .Fixed(w), .Fixed(LINE_H), quiet) },
+        .Head { text, columns } => {
+            let c = diff_columns(w)
+            v.row("head", ui.Box { h: .Fixed(DIFF_HEAD_H - 1.0), align: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 6.0 } }) { mut v =>
+                cell(mut v, "part", text, c.name, t.strong(TEXT_PT), t.ink, .Left)
+                if columns {
+                    for side in [DiffSide.Good, .Bad] { draw_diff_column(s, mut v, t, side, c.value) }
+                }
+            }
+            v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line) }) })
+        },
+        .Row { name, good, bad, same, lone } => {
+            let c = diff_columns(w)
+            let ink = if same { t.muted } else { t.ink }
+            v.row("row", ui.Box { h: .Fixed(p.h), pad: ui.Insets.xy(0.0, DIFF_ROW_PAD) }) { mut v =>
+                v.col("name", ui.Box { w: .Fixed(c.name) }) { mut v => for i in 0..name.len() { v.text_box("line-$i", name[i], .Fixed(c.name - FIELD_SPACE), .Fixed(LINE_H), quiet) } }
+                for side in [DiffSide.Good, .Bad] {
+                    let lines = if side == .Good { good } else { bad }
+                    let missing = lone && lines.len() == 1 && lines[0] == say_diff(s.lang, .Absent)
+                    let look = v.style(ui.Style { font: if missing { t.font(SMALL_PT) } else { t.mono(SMALL_PT) }, color: .Some(if missing { t.muted } else { ink }) })
+                    v.col(diff_side_key(side), ui.Box { w: .Fixed(c.value) }) { mut v => for i in 0..lines.len() { v.text_box("line-$i", lines[i], .Fixed(c.value - FIELD_SPACE), .Fixed(LINE_H), look) } }
+                }
+            }
+        },
+    }
+}
+
+/// El nombre de una columna: cómo está ese pod y las letras que lo distinguen.
+fn draw_diff_column(s: State, mut v: ui.View<Msg>, t: Theme, side: DiffSide, w: f32) {
+    let .Some(c) = s.detail.differential.contrast else { return }
+    let pod = if side == .Bad { c.bad.detail.clone() } else if c.good is .Some(g) { g.detail.clone() } else { return }
+    v.row("column-${diff_side_key(side)}", ui.Box { w: .Fixed(w), align: .Center }) { mut v =>
+        draw_status(mut v, t, "status", pod.standing().0)
+        v.spacer("gap", .Fixed(7.0), .Fixed(0.0))
+        cell(mut v, "name", last_part(clean(pod.row.name)), w - 23.0 - FIELD_SPACE, t.strong(TEXT_PT), t.ink, .Left)
+    }
+}
+
+/// «Comprobado» va relleno, e «Indicio», solo con su borde: se distinguen también sin color.
+fn draw_seal(mut v: ui.View<Msg>, t: Theme, seal: Seal, word: str, w: f32) {
+    let solid = seal == .Proven
+    let box = v.style(ui.Style { radius: 3.0, border_w: 1.0, border: .Some(if solid { t.ink } else { t.muted }), bg: .Some(if solid { t.ink } else { t.bg }) })
+    v.row("seal", ui.Box { w: .Fixed(w), h: .Fixed(LINE_H - 1.0), align: .Center, style: box }) { mut v =>
+        cell(mut v, "word", word, w, t.strong(SMALL_PT), if solid { t.bg } else { t.muted }, .Center)
+    }
+}
+
+/// La rueda y las teclas de moverse.
+fn diff_input(e: ui.InputEvent, scroll: f32, end: f32, view: f32) -> ui.Reply<Msg> {
+    let to = match e.kind {
+        .Wheel { dy, .. } => scroll + dy,
+        .Key { key: .Down, .. } => scroll + 2.0 * LINE_H,
+        .Key { key: .Up, .. } => scroll - 2.0 * LINE_H,
+        .Key { key: .PageDown, .. } => scroll + view - LINE_H,
+        .Key { key: .PageUp, .. } => scroll - view + LINE_H,
+        .Key { key: .Home, .. } => 0.0,
+        .Key { key: .End, .. } => end,
+        _ => return key_input(e, diff_body_id(), .None),
+    }
+    let y = std.f32.clamp(to, 0.0, end)
+    if y == scroll { if e.kind is .Wheel { .. } { .Pass } else { .Take } } else { .Send(Msg.Differential(.Scroll(y))) }
+}

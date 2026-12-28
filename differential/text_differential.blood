@@ -1,0 +1,77 @@
+/// Lo que se lee en Diferencial, en español y en inglés. Es como `text.blood`, aparte porque solo sale ahí.
+namespace venule
+
+@derive(Copy, Eq, std.arena.Ordinal)
+enum DiffText {
+    // La barra y la tabla.
+    Compare, With, AlsoEqual, NobodyReady, PickOne, AskedPart, StandingPart, NothingAsked, Absent,
+    Proven, Hint,
+    // Cuando no hay qué enseñar.
+    AllFine, NoPodsYet, NoReference, Reading, OldReading, NoEventsRead,
+    // Lo que se concluye.
+    IsReady, IsFinished, OtherVersion, Closing, NoExplanation, NodeDown, NodePressure, SameNode, OtherContent, SameAsked,
+    Evicted, GivenUp, Gated, NoNode, NoVolume, NoSandbox, Starting, MissingGate,
+    NoImage, BadConfig, CannotStart, NoMemory, NoMemoryLimit, KilledByProbe, EndsWell, Crashes, CrashesSaying,
+    ProbeFails, ProbeWaits, MissingKey, MissingObject,
+}
+
+/// Un texto en los dos idiomas. Así no puede faltar en uno: no compila.
+fn both_diff(key: DiffText) -> (str, str) {
+    match key {
+        .Compare => ("Comparar", "Compare"),
+        .With => ("con", "with"),
+        .AlsoEqual => ("Ver también lo igual ({0})", "Show equal fields too ({0})"),
+        .NobodyReady => ("ninguno listo", "none ready"),
+        .PickOne => ("elige un pod", "pick a pod"),
+        .AskedPart => ("Lo que se les pide", "What is asked of them"),
+        .StandingPart => ("Cómo están", "How they are"),
+        .NothingAsked => ("Sin diferencias.", "No differences."),
+        .Absent => ("no está", "not set"),
+        .Proven => ("Comprobado", "Confirmed"),
+        .Hint => ("Indicio", "Hint"),
+
+        .AllFine => ("Todos los pods están listos. Diferencial compara uno que no lo está con otro que sí; también puedes elegir dos arriba.", "All pods are ready. Differential compares one that is not with one that is; you can also pick two above."),
+        .NoPodsYet => ("Esta carga no tiene pods.", "This workload has no pods."),
+        .NoReference => ("No hay ningún pod listo con el que comparar.", "There is no ready pod to compare with."),
+        .Reading => ("Leyendo los dos pods…", "Reading both pods…"),
+        .OldReading => ("Lo de abajo es de la lectura anterior.", "What is below is from the previous reading."),
+        .NoEventsRead => ("No se han podido leer sus eventos: puede faltar el motivo.", "Its events could not be read: the reason may be missing."),
+
+        .IsReady => ("{0} está listo.", "{0} is ready."),
+        .IsFinished => ("{0} ha terminado bien.", "{0} has completed successfully."),
+        .OtherVersion => ("Son de versiones distintas de la carga.", "They belong to different versions of the workload."),
+        .Closing => ("Se está cerrando.", "It is shutting down."),
+        .NoExplanation => ("Nada de lo que guarda el clúster dice por qué no está listo.", "Nothing the cluster keeps says why it is not ready."),
+        .NodeDown => ("Su nodo, {0}, está {1}.", "Its node, {0}, is {1}."),
+        .NodePressure => ("Su nodo, {0}, tiene {1}.", "Its node, {0}, has {1}."),
+        .SameNode => ("Los {0} pods rotos están en {1}, y los listos, en otros nodos. Coincide, pero no prueba que sea el nodo.", "The {0} broken pods are on {1}, and the ready ones on other nodes. It matches, but does not prove that the node is the cause."),
+        .OtherContent => ("La etiqueta {0} no trae lo mismo en los dos: la imagen puede haber cambiado sin cambiar de nombre, o ser de otra arquitectura.", "Tag {0} is not the same content in both: the image may have changed without changing its name, or be for another architecture."),
+        .SameAsked => ("A los dos se les pide lo mismo.", "The same is asked of both."),
+        .Evicted => ("El nodo {0} lo ha expulsado.", "Node {0} evicted it."),
+        .GivenUp => ("Kubernetes lo da por fallido ({0}).", "Kubernetes marked it as failed ({0})."),
+        .Gated => ("No se le busca nodo hasta que se quiten sus schedulingGates.", "It will not be scheduled until its schedulingGates are removed."),
+        .NoNode => ("Ningún nodo lo admite.", "No node can take it."),
+        .NoVolume => ("Uno de sus volúmenes no se puede montar.", "One of its volumes cannot be mounted."),
+        .NoSandbox => ("El nodo no consigue prepararle el entorno.", "The node cannot create its sandbox."),
+        .Starting => ("Aún está arrancando ({0}).", "It is still starting ({0})."),
+        .MissingGate => ("Sus contenedores están listos, pero falta una condición de readinessGates.", "Its containers are ready, but a readinessGates condition is missing."),
+        .NoImage => ("El nodo no consigue la imagen de {0}, {1}.", "The node cannot get the image of {0}, {1}."),
+        .BadConfig => ("{0} no se puede crear con su configuración.", "{0} cannot be created with its configuration."),
+        .CannotStart => ("{0} no llega a arrancar ({1}).", "{0} cannot start ({1})."),
+        .NoMemory => ("El kernel cerró {0} por falta de memoria. No tiene límite propio.", "The kernel killed {0} because it ran out of memory. It has no limit of its own."),
+        .NoMemoryLimit => ("El kernel cerró {0} por falta de memoria. Su límite es {1}.", "The kernel killed {0} because it ran out of memory. Its limit is {1}."),
+        .KilledByProbe => ("El kubelet reinicia {0} porque falla su {1}.", "The kubelet restarts {0} because its {1} fails."),
+        .EndsWell => ("{0} acaba sin error, y en esta carga tiene que seguir en marcha.", "{0} exits without error, and in this workload it has to keep running."),
+        .Crashes => ("{0} se cierra con error ({1}). Kubernetes no guarda el motivo: míralo en sus logs, en el intento anterior.", "{0} exits with an error ({1}). Kubernetes does not keep the reason: check its logs, previous attempt."),
+        .CrashesSaying => ("{0} se cierra con error ({1}).", "{0} exits with an error ({1})."),
+        .ProbeFails => ("{0} está en marcha, pero falla su {1}.", "{0} is running, but its {1} fails."),
+        .ProbeWaits => ("{0} está en marcha, pero aún no ha pasado su {1}.", "{0} is running, but has not passed its {1} yet."),
+        .MissingKey => ("Falta la clave {0} en {1}.", "Key {0} is missing in {1}."),
+        .MissingObject => ("No existe {0}.", "{0} does not exist."),
+    }
+}
+
+fn say_diff(lang: Lang, key: DiffText) -> str {
+    let (es, en) = both_diff(key)
+    if lang == .Es { es } else { en }
+}

@@ -162,12 +162,9 @@ run "$src/install.sh" || fail "no se puede instalar encima"
 grep -q Downloading "$tmp/out" && fail "vuelve a descargar"
 expect "you can delete them: view_list.blood view_list_tests.blood"
 [ -e "$src/view_list.blood" ] || fail "ha borrado un archivo de la carpeta del código"
-# Todo código que se haya quitado alguna vez está en la lista del instalador.
-if [ -d .git ]; then
-    for name in $(git log --no-renames --diff-filter=D --name-only --format= -- ':(glob)*.blood' | sort -u); do
-        [ -e "$name" ] || grep -q "^old_sources=.*\b$name\b" install.sh || fail "$name ya no existe y falta en old_sources"
-    done
-fi
+# Las carpetas que copia el instalador son todas las que tienen código.
+found=$(find . -mindepth 2 -name '*.blood' -not -path './.*' -not -path './tools/*' | cut -d/ -f2 | sort -u | xargs)
+grep -qxF "code_dirs=($found)" install.sh || fail "code_dirs no son: $found"
 
 # El programa instalado, sin variables de entorno ni la carpeta del código: abre su ventana.
 exec 3<>"$tmp/display"
