@@ -1,5 +1,5 @@
 /// Services e Ingress, del JSON de la API al modelo.
-namespace venule
+namespace gaviero
 
 struct Service {
     name: str,

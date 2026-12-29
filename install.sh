@@ -1,9 +1,9 @@
 #!/bin/bash
-# Installs Venule for your user, from this folder:
+# Installs Gaviero for your user, from this folder:
 #   ./install.sh              checks, downloads what is missing (Blood and wgpu-native), compiles and installs
-#                             (the release archive brings Venule compiled: nothing is downloaded)
+#                             (the release archive brings Gaviero compiled: nothing is downloaded)
 #   ./install.sh --check      only checks
-#   ./install.sh --uninstall  removes Venule and any leftovers; keeps Blood and wgpu-native
+#   ./install.sh --uninstall  removes Gaviero and any leftovers; keeps Blood and wgpu-native
 # It never uses sudo or installs system packages: it says which ones are missing and how to get them.
 set -euo pipefail
 
@@ -16,24 +16,24 @@ WGPU_SHA256=cf614af80f23c6364a13f6569e7ae4ca7367ebf6062e3d3d6e80e205264636b4
 
 source_dir=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 # Solo está en lo que se descarga de las versiones publicadas (tools/package.sh): el programa ya compilado.
-ready_made=$source_dir/bin/venule
+ready_made=$source_dir/bin/gaviero
 blood_dir=$HOME/.blood/toolchains/v$BLOOD_VERSION
 wgpu_dir=$HOME/.local/wgpu-native
-bin=$HOME/.local/bin/venule
-desktop=$HOME/.local/share/applications/venule.desktop
-icon=$HOME/.local/share/icons/hicolor/scalable/apps/venule.svg
-# La letra que trae Venule y su licencia. Solo la usa Venule: no aparece en las demás aplicaciones.
-fonts=$HOME/.local/share/venule/fonts
+bin=$HOME/.local/bin/gaviero
+desktop=$HOME/.local/share/applications/gaviero.desktop
+icon=$HOME/.local/share/icons/hicolor/scalable/apps/gaviero.svg
+# La letra que trae Gaviero y su licencia. Solo la usa Gaviero: no aparece en las demás aplicaciones.
+fonts=$HOME/.local/share/gaviero/fonts
 font_files=(AtkinsonHyperlegibleNext-400.ttf AtkinsonHyperlegibleNext-600.ttf AtkinsonHyperlegibleMono-400.ttf
     OFL-AtkinsonHyperlegibleNext.txt OFL-AtkinsonHyperlegibleMono.txt)
-notice=$HOME/.local/share/venule/NOTICE
+notice=$HOME/.local/share/gaviero/NOTICE
 # Todo lo que se pone.
 files=("$bin" "$desktop" "$icon" "$notice" "${font_files[@]/#/"$fonts/"}")
 # Lo que ha puesto este instalador, una ruta por línea: solo eso se reemplaza o se quita.
-manifest=$HOME/.local/share/venule/instalado
+manifest=$HOME/.local/share/gaviero/instalado
 compiler=$wgpu_dir/bin/wgpu-cc
 # El SHA-256 del compilador tal como lo dejó este instalador.
-compiler_sum=$HOME/.local/share/venule/compilador
+compiler_sum=$HOME/.local/share/gaviero/compilador
 
 # El código está en carpetas y aquí solo quedan estos dos. Si se descomprime una versión encima de una anterior
 # quedan más archivos sueltos, y Blood compila todo lo que hay en la carpeta.
@@ -256,8 +256,8 @@ install_command() {
 # Las comprobaciones.
 
 check_machine() {
-    [ "$(uname -s)" = Linux ] || die "Venule only works on Linux."
-    [ "$(uname -m)" = x86_64 ] || die "Venule only works on 64-bit PCs (x86_64) and this one is $(uname -m)."
+    [ "$(uname -s)" = Linux ] || die "Gaviero only works on Linux."
+    [ "$(uname -m)" = x86_64 ] || die "Gaviero only works on 64-bit PCs (x86_64) and this one is $(uname -m)."
     grep -qw avx2 "$cpuinfo" ||
         die "This processor has no AVX2 and Blood needs it: an Intel Haswell (2013), an AMD Zen (2017) or newer."
     case "$HOME" in
@@ -302,7 +302,7 @@ check_libraries() {
     local out lost
     out=$(LC_ALL=C ldd "$ready_made" 2>&1) || true
     if [[ $out == *"version \`GLIBC_"*"not found"* ]]; then
-        die "this system is too old for the compiled Venule (it needs glibc 2.38: Ubuntu 24.04, Debian 13, Fedora 39 or newer). Build it from the source code instead: https://github.com/ojwow/venule"
+        die "this system is too old for the compiled Gaviero (it needs glibc 2.38: Ubuntu 24.04, Debian 13, Fedora 39 or newer). Build it from the source code instead: https://github.com/ojwow/gaviero"
     fi
     lost=$(awk '/=> not found/ { print $1 }' <<<"$out" | sort -u | xargs)
     [ -z "$lost" ] || die "these libraries are missing: $lost. Install them with the package manager of your distribution and run ./install.sh again"
@@ -311,12 +311,12 @@ check_libraries() {
 check_kubectl() {
     local found
     if ! found=$(command -v kubectl); then
-        warn "kubectl not found. Venule needs it for your cluster: https://kubernetes.io/docs/tasks/tools/"
+        warn "kubectl not found. Gaviero needs it for your cluster: https://kubernetes.io/docs/tasks/tools/"
         return
     fi
     case "$found $(readlink -f "$found")" in
         */snap/* | */snap)
-            warn "your kubectl is a snap. If Venule dies suddenly, the connection to the cluster could stay open. Better use the kubectl from https://kubernetes.io/docs/tasks/tools/"
+            warn "your kubectl is a snap. If Gaviero dies suddenly, the connection to the cluster could stay open. Better use the kubectl from https://kubernetes.io/docs/tasks/tools/"
             ;;
     esac
 }
@@ -356,7 +356,7 @@ check_tools() {
         say "wgpu-native $WGPU_VERSION: will be downloaded (16 MB) to ~/.local/wgpu-native"
     fi
     if exists "$compiler" && ! grep -q '^# Clang para Blood + ui en Linux' "$compiler"; then
-        die "$compiler exists and is not from Venule. Leaving it alone: move it elsewhere and run ./install.sh again"
+        die "$compiler exists and is not from Gaviero. Leaving it alone: move it elsewhere and run ./install.sh again"
     fi
 }
 
@@ -375,7 +375,7 @@ download() {
 # new_stage CARPETA: crea en ella una carpeta de trabajo y deja su ruta en `stage`.
 new_stage() {
     mkdir -p "$1"
-    stage=$(mktemp -d "$1/.venule.XXXXXX")
+    stage=$(mktemp -d "$1/.gaviero.XXXXXX")
     stages+=("$stage")
 }
 
@@ -417,7 +417,7 @@ install_compiler() {
     mv -T "$stage/wgpu-cc" "$compiler"
 }
 
-# put MODO ORIGEN DESTINO: lo pone de un solo paso, aunque Venule esté abierto.
+# put MODO ORIGEN DESTINO: lo pone de un solo paso, aunque Gaviero esté abierto.
 put() {
     new_stage "$(dirname "$3")"
     install -m "$1" "$2" "$stage/new"
@@ -441,23 +441,23 @@ refresh_menu() {
     done
 }
 
-# compile_venule CÓDIGO DESTINO
-compile_venule() {
+# compile_gaviero CÓDIGO DESTINO
+compile_gaviero() {
     local code=$1 built=$2
-    say "Compiling Venule (the first time it downloads its libraries and takes about a minute)..."
+    say "Compiling Gaviero (the first time it downloads its libraries and takes about a minute)..."
     (
         # Aquí dentro `set -e` no actúa: de ahí los &&.
         export BLOOD_CC="$wgpu_dir/bin/wgpu-cc"
-        cd "$code" && "$blood_dir/blood" pkg fetch && "$blood_dir/blood" build --release venule.main -o "$built/venule"
+        cd "$code" && "$blood_dir/blood" pkg fetch && "$blood_dir/blood" build --release gaviero.main -o "$built/gaviero"
     ) >"$built/log" 2>&1 || {
         cat "$built/log" >&2
-        die "Venule does not compile."
+        die "Gaviero does not compile."
     }
 }
 
-install_venule() {
+install_gaviero() {
     local built text name code=$source_dir left=()
-    new_stage "$HOME/.local/share/venule"
+    new_stage "$HOME/.local/share/gaviero"
     built=$stage
     for name in "$source_dir"/*.blood; do
         [ -e "$name" ] || continue
@@ -472,17 +472,17 @@ install_venule() {
         for name in "${root_sources[@]}" "${code_dirs[@]}" package.lock assets; do cp -R -- "$source_dir/$name" "$code"; done
         [ ! -d "$source_dir/.blood" ] || cp -R -- "$source_dir/.blood" "$code"
     fi
-    if [ -e "$ready_made" ]; then cp -- "$ready_made" "$built/venule"; else compile_venule "$code" "$built"; fi
-    text=$(<"$source_dir/desktop/venule.desktop.in")
-    printf '%s\n' "${text//@BIN@/"$bin"}" >"$built/venule.desktop"
+    if [ -e "$ready_made" ]; then cp -- "$ready_made" "$built/gaviero"; else compile_gaviero "$code" "$built"; fi
+    text=$(<"$source_dir/desktop/gaviero.desktop.in")
+    printf '%s\n' "${text//@BIN@/"$bin"}" >"$built/gaviero.desktop"
     printf '%s\n' "${files[@]}" >"$built/instalado"
     put 644 "$built/instalado" "$manifest"
     for name in "${font_files[@]}"; do put 644 "$source_dir/assets/fonts/$name" "$fonts/$name"; done
     put 644 "$source_dir/NOTICE" "$notice"
-    put 755 "$built/venule" "$bin"
+    put 755 "$built/gaviero" "$bin"
     # El icono, antes que la ficha: el escritorio lo busca en cuanto la ve y recuerda que no estaba.
-    put 644 "$source_dir/desktop/venule.svg" "$icon"
-    put 644 "$built/venule.desktop" "$desktop"
+    put 644 "$source_dir/desktop/gaviero.svg" "$icon"
+    put 644 "$built/gaviero.desktop" "$desktop"
     refresh_menu
 }
 
@@ -491,7 +491,7 @@ remove_stages() {
     local dir left
     for dir in "$(dirname "$blood_dir")" "$(dirname "$wgpu_dir")" "$(dirname "$compiler")" "$(dirname "$manifest")" \
         "$fonts" "$(dirname "$bin")" "$(dirname "$desktop")" "$(dirname "$icon")"; do
-        for left in "$dir"/.venule.??????; do
+        for left in "$dir"/.gaviero.??????; do
             # Los enlaces no los crea este instalador.
             if [ ! -d "$left" ] || [ -L "$left" ]; then continue; fi
             rm -rf -- "$left"
@@ -517,10 +517,10 @@ uninstall() {
         fi
         removed=1
     fi
-    [ -n "$removed" ] || [ -e "$manifest" ] || die "Venule is not installed with this installer."
+    [ -n "$removed" ] || [ -e "$manifest" ] || die "Gaviero is not installed with this installer."
     rm -f -- "$manifest" "$compiler_sum"
     rmdir "$fonts" "$(dirname "$manifest")" 2>/dev/null || true
-    say "Venule is uninstalled."
+    say "Gaviero is uninstalled."
     if blood_ready || wgpu_ready; then say "Blood (~/.blood) and wgpu-native (~/.local/wgpu-native) are still there."; fi
     [ -z "$kept" ] || say "$compiler is still there too: not removed because it has changed since it was installed."
 }
@@ -547,8 +547,8 @@ main() {
         install_wgpu
         install_compiler
     fi
-    install_venule
-    say "Venule is installed. Open it from the applications menu or with: venule"
+    install_gaviero
+    say "Gaviero is installed. Open it from the applications menu or with: gaviero"
     case ":$PATH:" in
         *":$HOME/.local/bin:"*) ;;
         *) say "Your terminal does not look for programs in ~/.local/bin; meanwhile: $bin" ;;

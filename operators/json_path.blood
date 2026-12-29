@@ -1,7 +1,7 @@
 /// Los `jsonPath` de las columnas de un CRD. Se leen los que usa casi todo el mundo: `.a.b`, `.a\.b`, `['a.b']`,
 /// `[0]`, `[-1]`, `[*]` (el primero, como hace Kubernetes) y `[?(@.tipo=="x")]`. Los demás (`..`, `.*`, trozos de
 /// lista y otras comparaciones) no se adivinan: su columna sale vacía.
-namespace venule
+namespace gaviero
 
 enum Step {
     Key(str),

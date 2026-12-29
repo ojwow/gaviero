@@ -1,5 +1,5 @@
 /// Tests de lo que pasa con las filas y el teclado cuando llegan datos nuevos mientras se mira la lista.
-namespace venule
+namespace gaviero
 
 /// Pasan un segundo y llega `reply`, como en la ventana.
 fn Screen.gets(mut x: Screen, move reply: Reply) {

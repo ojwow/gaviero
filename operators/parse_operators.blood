@@ -1,6 +1,6 @@
 /// Del JSON de OLM, OLM v1, Helm y los CRD al modelo de los operadores. Funciones puras, sin red. Lo escriben
 /// otros: sale limpio de letras de control y con un largo máximo.
-namespace venule
+namespace gaviero
 
 /// Las letras de un texto ajeno que se guardan como mucho.
 const MAX_WORDS: u32 = 300

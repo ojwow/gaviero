@@ -4,7 +4,7 @@ y los del clúster inventado (tools/fake_cluster.py): nada de esto ha pasado.
 
     tools/fake_history.py ESTADO [--workloads N] [--pods N] [--days D] [--minutes M] [--dips N]
 
-ESTADO es lo que luego se le da a Venule en XDG_STATE_HOME. Venule tiene que abrirse enseguida: si pasan más de
+ESTADO es lo que luego se le da a Gaviero en XDG_STATE_HOME. Gaviero tiene que abrirse enseguida: si pasan más de
 unos segundos, lo que falte sale como hueco.
 """
 import argparse
@@ -18,7 +18,7 @@ import time
 sys.dont_write_bytecode = True  # que no deje un __pycache__ en el repositorio
 import fake_cluster as fake  # noqa: E402
 
-HEAD = "venule-latido 1"
+HEAD = "gaviero-latido 1"
 LETTER = {"Deployment": "D", "StatefulSet": "S", "DaemonSet": "A"}
 PACE = {"D": 5, "S": 5, "A": 5, "J": 15, "N": 30, "U": 30}
 M, H, DAY = 60, 3600, 86400
@@ -45,12 +45,12 @@ DIPS = {
 # Los CronJobs: cada cuánto, hace cuánto acabó la última y cuáles fallaron (0 es la última).
 RUNS = [("plataforma", "limpieza", 30 * M, 12 * M, 20, ()), ("tienda", "facturas", H, 22 * M, 40, (0, 1)),
         ("tienda", "sitemap", 2 * H, 50 * M, 15, (2,)), ("datos", "copia", 6 * H, 5 * H, 252, ())]
-# Con Venule cerrada, entre hace tantas horas y tantas; y así cada día.
+# Con Gaviero cerrado, entre hace tantas horas y tantas; y así cada día.
 CLOSED = (19 * H, 15.2 * H)
 
 
 def open_spells(now, since):
-    """Los ratos en los que Venule estaba abierta, del más viejo al más nuevo."""
+    """Los ratos en los que Gaviero estaba abierto, del más viejo al más nuevo."""
     edges, end = [], now
     for day in range(9):
         edges.append((now - day * DAY - CLOSED[1], end))
@@ -74,7 +74,7 @@ def workload_lines(w, now, since, rng, dips_a_day):
     for at in sorted(changes):
         ready += changes[at]
         shown = max(min(ready, w.pods), 0)
-        # Venule lo ve en la lectura siguiente.
+        # Gaviero lo ve en la lectura siguiente.
         seen = math.ceil(at / 5) * 5
         if since < seen < now:
             yield seen, f"{seen} {key} {shown} {w.pods} {'v' if shown == w.pods else 'x'}"
@@ -96,10 +96,10 @@ def main():
     parser.add_argument("--workloads", type=int, default=20)
     parser.add_argument("--pods", type=int, default=74)
     parser.add_argument("--days", type=float, default=7)
-    parser.add_argument("--minutes", type=float, help="en vez de --days, y sin haber cerrado nunca Venule")
+    parser.add_argument("--minutes", type=float, help="en vez de --days, y sin haber cerrado nunca Gaviero")
     parser.add_argument("--dips", type=float, default=2, help="caídas al día de cada carga que no es del prototipo")
     parser.add_argument("--server", default="https://demo.example:6443")
-    parser.add_argument("--context", default="venule-demo")
+    parser.add_argument("--context", default="gaviero-demo")
     options = parser.parse_args()
 
     rng = random.Random(7)
@@ -123,7 +123,7 @@ def main():
                 lines.append((to, f"{to} + {at} {letter}"))
     lines.sort(key=lambda line: line[0])
 
-    folder = os.path.join(options.state, "venule")
+    folder = os.path.join(options.state, "gaviero")
     os.makedirs(folder, mode=0o700, exist_ok=True)
     name = hashlib.sha256(f"{options.server}\n{options.context}".encode()).hexdigest()[:32]
     path = os.path.join(folder, f"latido-{name}")

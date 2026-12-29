@@ -1,5 +1,5 @@
 /// Tests de lo que se lee de cada pod para su lista: de quién es, qué tiene listo y cuándo se reinició.
-namespace venule
+namespace gaviero
 
 fn one_pod(json: str) -> PodRow fails { ParseError } {
     parse_pods(r#"{"items":[POD]}"#.replace("POD", json))?[0].clone()

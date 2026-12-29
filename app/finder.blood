@@ -1,5 +1,5 @@
 /// El buscador de `Ctrl+K`: lleva a cualquier sección y a cualquier carga sin soltar el teclado.
-namespace venule
+namespace gaviero
 
 const FINDER_W: f32 = 520.0
 const FINDER_FIELD_H: f32 = 46.0

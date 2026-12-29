@@ -1,5 +1,5 @@
 /// Los nodos y su uso, del JSON de la API al modelo.
-namespace venule
+namespace gaviero
 
 const ROLE_PREFIX: str = "node-role.kubernetes.io/"
 

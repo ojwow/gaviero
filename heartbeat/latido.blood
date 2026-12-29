@@ -1,5 +1,5 @@
 /// Latido sin dibujarlo: qué filas hay, en qué orden y a qué altura, y qué cambia cada mensaje.
-namespace venule
+namespace gaviero
 
 const RANGES: [i64; 4] = [900, 3_600, 21_600, 86_400]
 

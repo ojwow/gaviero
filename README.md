@@ -1,4 +1,4 @@
-# Venule
+# Gaviero
 
 [Español](README.es.md)
 
@@ -37,28 +37,28 @@ No Electron and no browser: a single native binary of about 5 MB. Run `tools/ben
 
 Same PC (RTX 5070, KDE on Wayland), same kind cluster (28 pods), one 30-second run each, left idle:
 
-| | Venule | Headlamp 0.46.0 |
+| | Gaviero | Headlamp 0.46.0 |
 |---|---|---|
 | Memory, all processes | **204 MB** | 410 MB |
 | Idle CPU, one core | 0.5 % | **0.1 %** |
 
-Memory is PSS and leaves out video memory. Venule is read-only for now, while Headlamp does much more. Measure it yourself with `tools/compare.py`.
+Memory is PSS and leaves out video memory. Gaviero is read-only for now, while Headlamp does much more. Measure it yourself with `tools/compare.py`.
 
 ## Install
 
 You need a 64-bit PC with AVX2 (Intel from 2013 on, or AMD Ryzen), a graphics card with Vulkan, and `kubectl`.
 
-**Compiled:** download `venule-VERSION-linux-x86_64.tar.gz` from [Releases](https://github.com/ojwow/venule/releases). It needs glibc 2.38 or newer: Ubuntu 24.04, Debian 13, Fedora 39, or a current rolling distribution. In the folder of the download, without `sudo`:
+**Compiled:** download `gaviero-VERSION-linux-x86_64.tar.gz` from [Releases](https://github.com/ojwow/gaviero/releases). It needs glibc 2.38 or newer: Ubuntu 24.04, Debian 13, Fedora 39, or a current rolling distribution. In the folder of the download, without `sudo`:
 
 ```sh
-tar xzf venule-*-linux-x86_64.tar.gz
-cd venule-*-linux-x86_64
+tar xzf gaviero-*-linux-x86_64.tar.gz
+cd gaviero-*-linux-x86_64
 ./install.sh
 ```
 
 **From the source code:** the same `./install.sh`, in this folder. It downloads what it needs (about 140 MB) and compiles.
 
-Either way, if a package is missing it gives you the exact command to install it, and Venule ends up in the applications menu and in `~/.local/bin/venule`. `./install.sh --check` only checks.
+Either way, if a package is missing it gives you the exact command to install it, and Gaviero ends up in the applications menu and in `~/.local/bin/gaviero`. `./install.sh --check` only checks.
 
 Linux only for now. Blood's support for Windows is still experimental.
 
@@ -67,34 +67,34 @@ Linux only for now. Blood's support for Windows is still experimental.
 It touches no real cluster. It needs Python 3 and the source code. From this folder:
 
 ```sh
-PATH="$PWD/tools/fake:$PATH" ~/.local/bin/venule
+PATH="$PWD/tools/fake:$PATH" ~/.local/bin/gaviero
 ```
 
-The bottom left corner says `venule-demo`.
+The bottom left corner says `gaviero-demo`.
 
 ## Use it with yours
 
-Venule uses the active `kubectl` context:
+Gaviero uses the active `kubectl` context:
 
 ```sh
 kubectl config current-context
-~/.local/bin/venule
+~/.local/bin/gaviero
 ```
 
-To change cluster, run `kubectl config use-context NAME` and open Venule again. If it finds `kubectl` or the cluster from the terminal but not from the applications menu, your `PATH` or `KUBECONFIG` is only set in the terminal: open it from there.
+To change cluster, run `kubectl config use-context NAME` and open Gaviero again. If it finds `kubectl` or the cluster from the terminal but not from the applications menu, your `PATH` or `KUBECONFIG` is only set in the terminal: open it from there.
 
 Everything works from the keyboard: arrows or `j` and `k`, Home, End and the page keys to move, Enter to open, Escape to go back, `/` to filter, and `Ctrl+K` to find any workload or section.
 
 ## Heartbeat
 
-It needs no Prometheus and installs nothing in the cluster: Venule records it while it is open, also minimised.
+It needs no Prometheus and installs nothing in the cluster: Gaviero records it while it is open, also minimised.
 
-- History starts the first time you open Venule. It keeps 7 days and shows the last 15 minutes, 1, 6 or 24 hours.
-- Time with Venule closed, the PC suspended or the cluster not answering shows as a dotted gap, never as a zero.
+- History starts the first time you open Gaviero. It keeps 7 days and shows the last 15 minutes, 1, 6 or 24 hours.
+- Time with Gaviero closed, the PC suspended or the cluster not answering shows as a dotted gap, never as a zero.
 - Point at one trace and all of them show that same instant.
 - CronJobs show their runs. Nodes show their memory if the cluster has metrics-server; above 85 % a node is shown as failing.
 
-**What is stored on your PC:** one text file per cluster in `~/.local/state/venule`, readable only by your user. It holds namespaces, the names of workloads, CronJobs and nodes, and their numbers. No images, labels, events or cluster address. It never leaves your PC, and you can delete it at any time.
+**What is stored on your PC:** one text file per cluster in `~/.local/state/gaviero`, readable only by your user. It holds namespaces, the names of workloads, CronJobs and nodes, and their numbers. No images, labels, events or cluster address. It never leaves your PC, and you can delete it at any time.
 
 ## Operators
 
@@ -112,11 +112,11 @@ Only `http` and `https` addresses are opened.
 
 ## Read-only by design
 
-- Venule never asks for the content of a Secret, and its proxy lets no Secrets path through. To list Helm releases it asks `kubectl` for a table with names and labels.
-- It connects through its own `kubectl proxy`, which refuses to create, change or delete, even if your user can. Only the lists Venule uses, and pod logs, get through.
+- Gaviero never asks for the content of a Secret, and its proxy lets no Secrets path through. To list Helm releases it asks `kubectl` for a table with names and labels.
+- It connects through its own `kubectl proxy`, which refuses to create, change or delete, even if your user can. Only the lists Gaviero uses, and pod logs, get through.
 - If you lack permission for something, it says so and shows the rest.
 
-**The remaining risk:** the proxy opens no port. It listens on a socket inside a folder only your user can open. A program already running as your user could read those same lists and logs, but it could also run your `kubectl`. Closing Venule closes the proxy. With the snap version of `kubectl`, the proxy may stay open if Venule dies suddenly: the [official one](https://kubernetes.io/docs/tasks/tools/) is better.
+**The remaining risk:** the proxy opens no port. It listens on a socket inside a folder only your user can open. A program already running as your user could read those same lists and logs, but it could also run your `kubectl`. Closing Gaviero closes the proxy. With the snap version of `kubectl`, the proxy may stay open if Gaviero dies suddenly: the [official one](https://kubernetes.io/docs/tasks/tools/) is better.
 
 ## Limits
 
@@ -136,7 +136,7 @@ Only `http` and `https` addresses are opened.
 ./install.sh --uninstall
 ```
 
-The history stays in `~/.local/state/venule`, and what was downloaded to compile, if you did, stays in `~/.blood`, `~/.cache/blood` and `~/.local/wgpu-native`. Delete them if nothing else uses them.
+The history stays in `~/.local/state/gaviero`, and what was downloaded to compile, if you did, stays in `~/.blood`, `~/.cache/blood` and `~/.local/wgpu-native`. Delete them if nothing else uses them.
 
 ## Development
 

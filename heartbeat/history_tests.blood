@@ -1,5 +1,5 @@
 /// Tests del historial, sin disco: qué se apunta, qué se ve después y qué se entiende de un archivo.
-namespace venule
+namespace gaviero
 
 /// Una hora cualquiera, en punto de minuto.
 const T0: i64 = 1_798_050_000
@@ -318,7 +318,7 @@ test "a line cut anywhere loses only itself" {
 test "a file that is empty, of another version or garbage keeps what can be read" {
     let empty = read_history("")
     assert !empty.known && empty.lines == 0
-    let newer = read_history("venule-latido 9\n$T0 + $T0 D\n$T0 D tienda pagos 3 3 v\n$T0 Z nuevo 1 2 3\n$T0 D tienda pagos 3 3 v extra\n")
+    let newer = read_history("gaviero-latido 9\n$T0 + $T0 D\n$T0 D tienda pagos 3 3 v\n$T0 Z nuevo 1 2 3\n$T0 D tienda pagos 3 3 v extra\n")
     assert !newer.known && newer.lines == 2
     assert seen_between(newer.history, T0, T0 + 1, 1) == "3/3"
     let junk: Vec<u8> = [0, 0, 255, 10, 32, 32, 32, 10, 10, 200, 32, 43, 32, 49]
@@ -346,7 +346,7 @@ test "who starts writing late has everything that is known" {
     let r = Recorder {}
     watch(mut h, mut r, T0, T0 + 600) { _at => 3 }
     noted(mut h, mut r, Rows.Jobs { items: [cron_job("a-1", "a", T0, T0 + 10, .Complete)] }, T0 + 20)
-    // El archivo lo escribía otra Venule, que se cerró hace poco.
+    // El archivo lo escribía otro Gaviero, que se cerró hace poco.
     let late = History {}
     let other = Recorder {}
     watch(mut late, mut other, T0, T0 + 590) { _at => 3 }
@@ -362,7 +362,7 @@ test "names that would break a line are not noted" {
     assert track_key(4, "", "nodo-1") == "N - nodo-1"
 }
 
-/// Una Venule que lee una lista cada tanto, y todo lo que apunta.
+/// Un Gaviero que lee una lista cada tanto, y todo lo que apunta.
 struct Watcher {
     recorder: Recorder = Recorder {},
     text: std.bytes.Bytes = std.bytes.Bytes.new(),

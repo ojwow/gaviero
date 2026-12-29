@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mide los logs de Venule mirando los píxeles de su ventana, como bench_window.py. Lo llama tools/bench.sh.
+"""Mide los logs de Gaviero mirando los píxeles de su ventana, como bench_window.py. Lo llama tools/bench.sh.
 
     bench_logs.py BINARIO
 
@@ -13,7 +13,7 @@ import sys
 import time
 
 sys.dont_write_bytecode = True
-from bench_window import (CLICK_LIMIT, COUNTER, CPU_LIMIT, MEMORY_LIMIT, MOVE_LIMIT, click, cpu, has_text, venule, memory,  # noqa: E402
+from bench_window import (CLICK_LIMIT, COUNTER, CPU_LIMIT, MEMORY_LIMIT, MOVE_LIMIT, click, cpu, has_text, gaviero, memory,  # noqa: E402
                           pixels, press, send, wait)
 
 os.environ["LC_ALL"] = "es_ES.UTF-8"  # las posiciones son las de los textos en español
@@ -70,7 +70,7 @@ def main():
         failed |= value >= limit
         print(f"{'FALLO' if value >= limit else 'ok':5}  {what}: {value:.0f} {unit} (límite {limit}){detail}", flush=True)
 
-    with venule(binary, f"--log-rate {RATE / 4}") as app:
+    with gaviero(binary, f"--log-rate {RATE / 4}") as app:
         wait(lambda: has_text(COUNTER), time.monotonic())
         report("logs, elegir una carga y ver sus líneas", open_logs("carrito"), FIRST_LIMIT)
         time.sleep(12)  # el búfer se llena y empieza a tirar
@@ -112,7 +112,7 @@ def main():
         print(f"       CPU: {cpu(app.pid, 5):.0f} % de un núcleo", flush=True)
         report("lo mismo, memoria", memory(app.pid), MEMORY_LIMIT, unit="MB")
 
-    with venule(binary, "--log-rate 0.02") as app:
+    with gaviero(binary, "--log-rate 0.02") as app:
         wait(lambda: has_text(COUNTER), time.monotonic())
         open_logs("carrito")
         time.sleep(4)

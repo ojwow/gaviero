@@ -1,5 +1,5 @@
 /// Tests del panel del detalle: lo que dice de un pod y de cada una de las demás cajas.
-namespace venule
+namespace gaviero
 
 /// `pagos-api` con el pod de `FULL_POD`, roto, y otro bien; el panel del primero está abierto.
 fn crashing(move events: Vec<Event>) -> State {

@@ -1,5 +1,5 @@
 /// El aspecto: los colores del prototipo, en claro y en oscuro, y la letra.
-namespace venule
+namespace gaviero
 
 /// Texto normal, el de los detalles y el de los títulos.
 const TEXT_PT: f32 = 15.0
@@ -133,7 +133,7 @@ fn scheme_of(said: str) -> Option<bool> {
     .Some(said.contains("uint32 1>"))
 }
 
-/// Dónde guarda Venule lo suyo: `XDG_STATE_HOME` o, si no vale, `~/.local/state`. Vacía si no hay dónde.
+/// Dónde guarda Gaviero lo suyo: `XDG_STATE_HOME` o, si no vale, `~/.local/state`. Vacía si no hay dónde.
 fn state_dir() -> str needs { std.sys.Env } {
     state_dir_of(std.sys.Env.var("XDG_STATE_HOME") ?? "", std.sys.Env.var("HOME") ?? "")
 }
@@ -145,7 +145,7 @@ fn state_dir_of(state_home: str, home: str) -> str {
 
 const SCHEME_FILE: str = "tema"
 
-/// Cómo estaba el sistema la última vez. Venule abre así y no espera a que el portal conteste.
+/// Cómo estaba el sistema la última vez. Gaviero abre así y no espera a que el portal conteste.
 fn last_scheme(dir: str) -> Option<bool> needs { std.sys.Fs } {
     if dir == "" { return .None }
     match (std.sys.Fs.read_text("$dir/$SCHEME_FILE") ?? "").trim() {

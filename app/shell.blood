@@ -1,6 +1,6 @@
 /// Lo que rodea a todas las pantallas: el menú, la cabecera, los avisos de conexión y el
 /// desplegable de namespaces. El buscador está en `finder.blood`.
-namespace venule
+namespace gaviero
 
 /// Por debajo de este ancho, el menú se guarda y sale con un botón.
 const NARROW_W: f32 = 900.0

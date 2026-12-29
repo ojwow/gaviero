@@ -1,5 +1,5 @@
 /// Lo que comparten las pantallas.
-namespace venule
+namespace gaviero
 
 const MIN_W: f32 = 640.0
 const GAP: f32 = 12.0

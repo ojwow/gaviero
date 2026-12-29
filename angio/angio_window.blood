@@ -1,6 +1,6 @@
 /// La pantalla de Angio: las direcciones que se conocen, la que se sigue y qué cambia cada mensaje. Se dibuja en
 /// `view_angio.blood`.
-namespace venule
+namespace gaviero
 
 /// Se guarda en `State.angio`.
 struct Angio {

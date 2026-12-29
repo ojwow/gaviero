@@ -1,5 +1,5 @@
 /// Dónde se guardan los logs que pide el usuario. Es lo único de ellos que toca el disco.
-namespace venule
+namespace gaviero
 
 /// Los nombres que se prueban si ya hay un archivo con el mismo.
 const SAME_NAMES: u64 = 100

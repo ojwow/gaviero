@@ -1,5 +1,5 @@
 /// Tests de lo que se sabe de un pod entero: contenedores, condiciones, cierres y eventos.
-namespace venule
+namespace gaviero
 
 const FULL_POD: str = r#"{"metadata":{"name":"pagos-api-7f9c-x7k2p","namespace":"tienda","labels":{"app":"pagos-api"}},
     "spec":{"nodeName":"nodo-5",

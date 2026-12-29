@@ -1,5 +1,5 @@
 /// La lista de Pods.
-namespace venule
+namespace gaviero
 
 fn pod_columns() -> Vec<Column> {
     [
@@ -17,7 +17,7 @@ fn pod_columns() -> Vec<Column> {
 /// Lo que ocupa el número de reinicios, que acaba donde el título de su columna.
 const RESTARTS_W: f32 = 62.0
 
-/// La carga de la que es un pod, si es de una de las que Venule conoce.
+/// La carga de la que es un pod, si es de una de las que Gaviero conoce.
 fn pod_workload(s: State, p: PodRow) -> Option<Workload> {
     let .Some(kind) = kind_named(p.owner_kind) else { return .None }
     find_workload(s, kind, p.r#namespace, p.owner)

@@ -1,5 +1,5 @@
 /// Tests de la carpeta privada y del cliente que habla por un socket, con sockets de verdad.
-namespace venule
+namespace gaviero
 
 /// Una carpeta vacía para el test, que hay que borrar al acabar.
 fn test_place() -> str needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError, std.os.Errno } {
@@ -27,8 +27,8 @@ test "the folder is new, private and in the runtime folder" {
         let place = test_place()?
         let one = private_dir_with(place, "/no-existe")
         let two = private_dir_with(place, "/no-existe")
-        assert one.starts_with("$place/venule-")
-        assert two.starts_with("$place/venule-")
+        assert one.starts_with("$place/gaviero-")
+        assert two.starts_with("$place/gaviero-")
         assert one != two
         for dir in [one, two] {
             let stat = std.sys.Fs.stat(dir)?
@@ -47,32 +47,32 @@ test "a runtime folder that is missing, relative or too long is not used" {
         std.sys.Fs.create_dir_mode(long, PRIVATE_MODE)?
         for runtime in ["", "no/absoluta", "/no-existe", long.clone()] {
             let dir = private_dir_with(runtime, place)
-            assert dir.starts_with("$place/venule-")
+            assert dir.starts_with("$place/gaviero-")
             assert socket_path(dir).len <= std.os.UNIX_PATH_MAX
         }
         // La temporal tampoco cabe: queda /tmp.
         let dir = private_dir_with(long, long)
-        assert dir.starts_with("/tmp/venule-")
+        assert dir.starts_with("/tmp/gaviero-")
         remove_private_dir(dir)
         std.sys.Fs.remove_tree(place)?
     }
 }
 
-test "what a killed Venule left is removed, and nothing else" {
+test "what a killed Gaviero left is removed, and nothing else" {
     provide { std.sys.Host } {
         let place = test_place()?
-        for name in ["venule-muerta", "venule-viva", "venule-arrancando", "otra"] {
+        for name in ["gaviero-muerta", "gaviero-viva", "gaviero-arrancando", "otra"] {
             std.sys.Fs.create_dir_mode("$place/$name", PRIVATE_MODE)?
         }
         // Al cerrar un socket que escuchaba, su archivo se queda: es lo que deja kill -9.
-        std.sys.Net.close(std.sys.Unix.listen(socket_path("$place/venule-muerta"), 1)?)?
+        std.sys.Net.close(std.sys.Unix.listen(socket_path("$place/gaviero-muerta"), 1)?)?
         std.sys.Net.close(std.sys.Unix.listen(socket_path("$place/otra"), 1)?)?
-        let alive = std.sys.Unix.listen(socket_path("$place/venule-viva"), 8)?
+        let alive = std.sys.Unix.listen(socket_path("$place/gaviero-viva"), 8)?
         let dir = private_dir_with(place, "")
         let mine = std.text.replace(dir, "$place/", "")
         std.sys.Net.close(move alive)?
         assert !names_in(place)?.contains("muerta")
-        for name in ["venule-viva", "venule-arrancando", "otra", mine] { assert names_in(place)?.contains(name) }
+        for name in ["gaviero-viva", "gaviero-arrancando", "otra", mine] { assert names_in(place)?.contains(name) }
         remove_private_dir(dir)
         assert !std.sys.Fs.exists(dir)?
         std.sys.Fs.remove_tree(place)?

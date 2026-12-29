@@ -1,5 +1,5 @@
 #!/bin/bash
-# Mide Venule con 500 cargas, 3.000 pods y siete días de historial inventados, y falla si se pasa algún límite.
+# Mide Gaviero con 500 cargas, 3.000 pods y siete días de historial inventados, y falla si se pasa algún límite.
 #   tools/bench.sh [BINARIO [mapa|operadores]]     sin BINARIO, lo compila; con lo otro, mide solo esa parte
 # Siempre abre su propia pantalla con Xvfb: manda clics y teclas, y no deben ir a la tuya.
 # Sin tarjeta gráfica dibuja la CPU, así que en un PC de verdad sale mejor.
@@ -21,8 +21,8 @@ done
 
 binary=${1:-}
 if [ -z "$binary" ]; then
-    binary="$tmp/venule"
-    blood build --release venule.main -o "$binary" >"$tmp/out" 2>&1 || { cat "$tmp/out" >&2; exit 1; }
+    binary="$tmp/gaviero"
+    blood build --release gaviero.main -o "$binary" >"$tmp/out" 2>&1 || { cat "$tmp/out" >&2; exit 1; }
 fi
 
 # Siete días de historial de esas cargas, también inventados.

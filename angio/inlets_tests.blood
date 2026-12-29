@@ -1,5 +1,5 @@
 /// Tests de quién atiende cada dirección.
-namespace venule
+namespace gaviero
 
 fn ingress_json(name: str, created: str, spec: str) -> str {
     r#"{"metadata":{"name":"NAME","namespace":"tienda","creationTimestamp":"CREATED"},"spec":{SPEC},"status":{"loadBalancer":{"ingress":[{"ip":"203.0.113.10"}]}}}"#.replace("NAME", name).replace("CREATED", created).replace("SPEC", spec)

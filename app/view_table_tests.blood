@@ -1,5 +1,5 @@
 /// Tests de las listas en pantalla, sin ventana: se dibuja en una escena y se leen sus textos.
-namespace venule
+namespace gaviero
 
 /// 18:45 UTC de un día cualquiera; 19:45 con una hora de adelanto.
 const AT: i64 = 1_798_051_500
@@ -157,7 +157,7 @@ test "empty states say why there is nothing" {
     assert !loading.texts().contains("Datos de las")
 
     let failed = screen(on_screen(State.failed(.NoKubectl), Route.Workloads { kind: .Deployment }), 1100.0, 720.0)
-    assert failed.texts().contains("No encuentro kubectl. Instálalo y vuelve a abrir Venule.")
+    assert failed.texts().contains("No encuentro kubectl. Instálalo y vuelve a abrir Gaviero.")
     assert !failed.texts().contains("Cargando")
     assert !failed.texts().contains("Datos de las")
 

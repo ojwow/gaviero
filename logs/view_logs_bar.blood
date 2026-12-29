@@ -1,5 +1,5 @@
 /// La barra de los logs, sus desplegables y la lista para elegir de qué se leen.
-namespace venule
+namespace gaviero
 
 /// Entre dos controles, y lo que ocupa cada línea de ellos.
 const TOOL_GAP: f32 = 16.0

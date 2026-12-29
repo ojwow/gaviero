@@ -1,5 +1,5 @@
 /// Las cargas de trabajo y su autoescalado, del JSON de la API al modelo.
-namespace venule
+namespace gaviero
 
 fn parse_workloads(kind: Kind, json: str, now: i64) -> Vec<Workload> fails { ParseError } {
     let body: ApiList<ApiWorkload> = decode_list<ApiWorkload>(json)?

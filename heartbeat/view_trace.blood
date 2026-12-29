@@ -1,6 +1,6 @@
 /// Un trazo en pantalla, del tamaño que se pida: el de una carga, el de un nodo o las ejecuciones de un CronJob.
 /// Las cuentas están en `trace.blood`.
-namespace venule
+namespace gaviero
 
 /// El grueso de la línea.
 const TRACE_LINE: f32 = 1.6

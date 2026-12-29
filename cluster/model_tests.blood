@@ -1,5 +1,5 @@
 /// Tests del modelo: reglas de salud, orden de la lista y antigüedad.
-namespace venule
+namespace gaviero
 
 fn base_rollout() -> Rollout {
     Rollout {

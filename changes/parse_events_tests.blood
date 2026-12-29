@@ -1,5 +1,5 @@
 /// Tests de los eventos de todo el clúster: cómo se leen, cuáles se juntan y cuántas veces han pasado.
-namespace venule
+namespace gaviero
 
 const POD_X: str = "web-7d4b9c8f6d-x2k9p"
 const POD_Y: str = "web-7d4b9c8f6d-q9wzl"

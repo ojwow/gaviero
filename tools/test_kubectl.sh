@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prueba el proxy de Venule con un kubectl de verdad y el clúster inventado: qué deja pasar y qué no.
+# Prueba el proxy de Gaviero con un kubectl de verdad y el clúster inventado: qué deja pasar y qué no.
 #   tools/test_kubectl.sh RUTA_DE_KUBECTL
 # Usa su propia configuración y su propia carpeta personal: nunca llega a tu clúster.
 set -u
@@ -26,8 +26,8 @@ wait_line() {
 }
 expect() { grep -qxF -- "$1" "$tmp/out" || fail "falta la línea «$1»"; }
 
-blood build venule.probe.main -o "$tmp/probe" >"$tmp/out" 2>&1 || fail "no compila"
-openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/key" -out "$tmp/cert" -days 2 -subj /CN=venule \
+blood build gaviero.probe.main -o "$tmp/probe" >"$tmp/out" 2>&1 || fail "no compila"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/key" -out "$tmp/cert" -days 2 -subj /CN=gaviero \
     -addext subjectAltName=IP:127.0.0.1 2>/dev/null || fail "openssl no crea el certificado"
 cat "$tmp/key" "$tmp/cert" >"$tmp/tls"
 
@@ -73,7 +73,7 @@ probe() {
     PATH="$tmp/bin:$PATH" "$tmp/probe" "$@" >"$tmp/out" 2>&1
 }
 
-# Todo lo que pide Venule llega, con la ruta de la dirección del clúster delante.
+# Todo lo que pide Gaviero llega, con la ruta de la dirección del clúster delante.
 probe demo || fail "la conexión normal falla"
 expect "deploys 15"
 expect "lista StatefulSets 4 redis"

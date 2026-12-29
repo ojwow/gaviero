@@ -1,6 +1,6 @@
 /// La tabla de todas las listas, sin dibujarla: qué filas se ven, en qué orden y dónde está cada una. No sabe
 /// qué hay en ellas: cada lista lo dice con `TableRow` y sus columnas.
-namespace venule
+namespace gaviero
 
 /// Una fila, con la raya de debajo.
 const ROW_H: f32 = 43.0
@@ -99,7 +99,7 @@ const REST_NS: u64 = 10_000_000_000
 /// Moverse por ella con el ratón solo se cuenta cada tanto: cada aviso redibuja la ventana.
 const TOUCH_NS: u64 = 1_000_000_000
 
-/// Una lista como la tiene el usuario. Cada sección conserva la suya mientras Venule está abierta.
+/// Una lista como la tiene el usuario. Cada sección conserva la suya mientras Gaviero está abierto.
 struct Table {
     filter: str = "",
     /// Sin columna elegida: lo roto, lo que se mueve y lo estable, por namespace y nombre.

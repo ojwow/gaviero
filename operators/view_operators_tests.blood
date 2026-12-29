@@ -1,5 +1,5 @@
 /// Tests de las pantallas de operadores: lo que se lee en ellas y lo que hace falta para abrir una dirección.
-namespace venule
+namespace gaviero
 
 fn some_operators() -> Vec<OperatorRow> {
     let apps = CrdRef { name: "applications.argoproj.io", group: "argoproj.io", version: "v1alpha1", plural: "applications", kind: "Application" }
@@ -53,7 +53,7 @@ test "an unfolded row says everything, and where it looked for what it did not f
     assert text.contains("no da ninguna en spec.links")
     x.input(.Activate { id: row_id("cert-manager/cert-manager") })
     let other = x.texts()
-    assert other.contains("No se sabe si tiene. No tienes permiso para ver Ingress.") && other.contains("Helm lo guarda dentro de un Secret, y Venule no lo abre.")
+    assert other.contains("No se sabe si tiene. No tienes permiso para ver Ingress.") && other.contains("Helm lo guarda dentro de un Secret, y Gaviero no lo abre.")
     x.input(.Activate { id: row_id("argocd/Argo CD") })
     assert x.texts().contains("https://argocd.tienda.com/ (Ingress argocd)") && x.texts().replace("\n", " ").contains("Lleva a los pods de Deployment argocd-server. Es suyo porque lo ha creado para ArgoCD argocd,")
 }

@@ -1,5 +1,5 @@
 /// Tests de Jobs y CronJobs.
-namespace venule
+namespace gaviero
 
 /// Un Job resumido: `ESTADO SALUD FALLOS MOTIVO`.
 fn job_text(spec: str, status: str) -> str fails { ParseError } {

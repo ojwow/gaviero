@@ -1,5 +1,5 @@
 /// Tests del estado: sin ventana, sin red y con el tiempo puesto a mano.
-namespace venule
+namespace gaviero
 
 const SEC: u64 = 1_000_000_000
 

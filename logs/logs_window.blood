@@ -1,5 +1,5 @@
 /// Lo que pasa con los logs al pulsar algo y en cada tick: qué se lee, qué llega y qué se copia o se guarda.
-namespace venule
+namespace gaviero
 
 @derive(Eq)
 enum LogsMsg {

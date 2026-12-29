@@ -44,7 +44,7 @@ expect() { grep -qxF -- "$1" "$tmp/out" || fail "falta la línea «$1»"; }
 probe() {
     local path=$1 args=$2
     shift 2
-    PATH="$path" VENULE_FAKE_ARGS="$args" "$tmp/probe" "$@" >"$tmp/out" 2>&1
+    PATH="$path" GAVIERO_FAKE_ARGS="$args" "$tmp/probe" "$@" >"$tmp/out" 2>&1
 }
 
 # Muerte de golpe. Lo que dice bash de un proceso matado va a la salida de errores de este bloque.
@@ -54,11 +54,11 @@ kill_probe() {
 }
 
 probe_bg() {
-    PATH="$1" VENULE_FAKE_ARGS="$2" "$tmp/probe" --hold >"$tmp/out" 2>&1 &
+    PATH="$1" GAVIERO_FAKE_ARGS="$2" "$tmp/probe" --hold >"$tmp/out" 2>&1 &
     probe_pid=$!
 }
 
-blood build venule.probe.main -o "$tmp/probe" >"$tmp/out" 2>&1 || fail "no compila"
+blood build gaviero.probe.main -o "$tmp/probe" >"$tmp/out" 2>&1 || fail "no compila"
 fake="$PWD/tools/fake:$PATH"
 log="$tmp/log"
 export XDG_RUNTIME_DIR="$tmp/run"
@@ -66,7 +66,7 @@ mkdir -m 700 "$XDG_RUNTIME_DIR"
 
 # Cierre normal, con los datos esperados.
 probe "$fake" "--log $log" || fail "la conexión normal falla"
-expect "context venule-demo"
+expect "context gaviero-demo"
 expect "deploys 15"
 expect "lista StatefulSets 4 redis"
 expect "lista DaemonSets 2"
@@ -97,14 +97,14 @@ alive "$proxy" || fail "el proxy no estaba vivo"
 sleep 1
 alive "$proxy" || fail "el proxy ha muerto antes que la aplicación"
 base=$(value base)
-[[ $base == "$XDG_RUNTIME_DIR"/venule-*/* ]] || fail "socket inesperado: $base"
+[[ $base == "$XDG_RUNTIME_DIR"/gaviero-*/* ]] || fail "socket inesperado: $base"
 [ "$(stat -c '%F %a' "$base")" = "socket 700" ] || fail "el socket no es privado: $(stat -c '%F %a' "$base")"
 [ "$(stat -c %a "$(dirname "$base")")" = 700 ] || fail "la carpeta del socket no es privada"
 open=$(python3 tools/open_ports.py "$proxy" "$probe_pid") || fail "no se puede saber qué puertos hay abiertos"
 [ -z "$open" ] || fail "hay un puerto abierto: $open"
 code=$(curl --unix-socket "$base" -s -o /dev/null -w '%{http_code}' -X DELETE http://localhost/api/v1/namespaces/tienda/pods/x)
 [ "$code" = 405 ] || fail "una escritura no se rechaza: $code"
-sed -i '/^DELETE /d' "$log" # esta la ha hecho el test, no Venule
+sed -i '/^DELETE /d' "$log" # esta la ha hecho el test, no Gaviero
 kill_probe
 wait_dead "$proxy" || fail "el proxy sigue vivo 2 s después de kill -9"
 [ -S "$base" ] || fail "se esperaba el resto que deja kill -9"
@@ -115,7 +115,7 @@ wait_line listo
 [ -e "$base" ] && fail "no se ha borrado lo que dejó kill -9"
 base=$(value base)
 probe "$fake" "--log $log" || fail "dos a la vez no funcionan"
-[ -S "$base" ] || fail "una Venule ha borrado el socket de otra"
+[ -S "$base" ] || fail "un Gaviero ha borrado el socket de otro"
 kill_probe
 
 # Si la ruta no cabe en un socket, o no hay carpeta, va a la temporal.
@@ -123,7 +123,7 @@ long="$tmp/$(printf 'a%.0s' $(seq 100))"
 mkdir "$long"
 for runtime in "$long" "$tmp/no-existe" ''; do
     TMPDIR="$tmp" XDG_RUNTIME_DIR="$runtime" probe "$fake" "--log $log" || fail "no funciona con XDG_RUNTIME_DIR=$runtime"
-    [[ $(value base) == "$tmp"/venule-* ]] || fail "socket inesperado: $(value base)"
+    [[ $(value base) == "$tmp"/gaviero-* ]] || fail "socket inesperado: $(value base)"
 done
 
 # Sin metrics-server los nodos salen sin porcentajes; sin permiso para unas listas, las demás llegan.
@@ -148,7 +148,7 @@ expect "lista CronJobs 3 facturas"
 expect "lista StatefulSets 0"
 expect "lista Nodos No tienes permiso para ver Nodos."
 grep -q '^mapa tienda.com pagos pagos-api pagos-api-' "$tmp/out" || fail "sin permiso para todo no hay mapa"
-VENULE_FAKE_NAMESPACE='' probe "$fake" "--log $log --only-namespace tienda" && fail "sin ese namespace tenía que fallar"
+GAVIERO_FAKE_NAMESPACE='' probe "$fake" "--log $log --only-namespace tienda" && fail "sin ese namespace tenía que fallar"
 expect "error No tienes permiso para ver Deployments."
 grep -q '/namespaces/default/deployments' "$log" || fail "sin namespace en el contexto no se prueba con default"
 probe "$fake" "--log $log --session 0" && fail "con la sesión caducada tenía que fallar"
@@ -183,8 +183,8 @@ startup_error() {
     probe "$tmp/$1" "" && fail "$1: tenía que fallar"
     expect "error $2"
 }
-startup_error empty "No encuentro kubectl. Instálalo y vuelve a abrir Venule."
-startup_error no_kubectl "No encuentro kubectl. Instálalo y vuelve a abrir Venule."
+startup_error empty "No encuentro kubectl. Instálalo y vuelve a abrir Gaviero."
+startup_error no_kubectl "No encuentro kubectl. Instálalo y vuelve a abrir Gaviero."
 startup_error no_setpriv "Falta setpriv (paquete util-linux)."
 startup_error no_context "kubectl no tiene ningún clúster activo."
 startup_error blank_context "kubectl no tiene ningún clúster activo."
@@ -195,7 +195,7 @@ started=$SECONDS
 startup_error silent "El clúster no responde."
 [ $((SECONDS - started)) -le 12 ] || fail "la espera del proxy pasa de 10 s"
 wait_dead "$(cat "$tmp/silent_pid")" || fail "queda vivo el proxy que no dijo que escucha"
-find "$tmp" -path "$tmp/run" -prune -o -name 'venule-*' -print | grep . && fail "queda una carpeta en la temporal"
+find "$tmp" -path "$tmp/run" -prune -o -name 'gaviero-*' -print | grep . && fail "queda una carpeta en la temporal"
 
 # Un proxy que después escribe más de lo que cabe en una tubería no se queda parado.
 stub chatty kubectl "[ \"\$1\" = proxy ] && { sleep 1; head -c 1000000 /dev/zero; head -c 1000000 /dev/zero >&2; echo > '$tmp/written'; } &

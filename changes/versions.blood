@@ -1,6 +1,6 @@
 /// Las versiones que se están viendo: las de la carga abierta y lo último que ha cambiado en todas. Qué se pide y cuándo.
 /// Cómo se leen está en `revisions.blood`.
-namespace venule
+namespace gaviero
 
 /// La pestaña Versiones de la carga abierta. Se guarda en `State.detail`.
 struct VersionsTab {

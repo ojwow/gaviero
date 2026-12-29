@@ -4,7 +4,7 @@ Lo que ha hecho falta saber en la práctica con Blood 0.0.19. Para el resto: `bl
 
 ## Nombres y tests
 
-- La entrada de `blood run` es *namespace* + función, no la ruta del archivo. `tools/proxy_probe.blood` lleva `namespace venule.probe` y se ejecuta con `venule.probe.main`.
+- La entrada de `blood run` es *namespace* + función, no la ruta del archivo. `tools/proxy_probe.blood` lleva `namespace gaviero.probe` y se ejecuta con `gaviero.probe.main`.
 - Para que un test llame a una función sin prefijo, `X_tests.blood` declara el mismo `namespace` que `X.blood`.
 - Un nombre sin resolver en un test también hace fallar `blood check` del paquete entero.
 - `blood test UN_ARCHIVO_tests.blood` puede fallar al enlazar (`__blood_heap_allocs: TLS definition … mismatches`) si ese archivo no usa ni la ventana ni archivos. Con otro archivo de tests al lado, o con todos, funciona.

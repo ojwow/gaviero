@@ -40,7 +40,7 @@ proxy_pid() { pgrep -f "^python3 .*fake_cluster.py --log $log"; }
 no_proxy() { ! proxy_pid >/dev/null; }
 # Un zombi ya ha terminado: solo falta recogerlo.
 ended() { ! [ -r "/proc/$app_pid/stat" ] || grep -q '^State:[[:space:]]*Z' "/proc/$app_pid/status" 2>/dev/null; }
-window() { win=$(xdotool search --onlyvisible --pid "$app_pid" --name '^Venule$' 2>/dev/null | head -1); [ -n "$win" ]; }
+window() { win=$(xdotool search --onlyvisible --pid "$app_pid" --name '^Gaviero$' 2>/dev/null | head -1); [ -n "$win" ]; }
 asked() { grep -q "$1" "$log" 2>/dev/null; }
 
 # Lo anotado hasta ahora son solo lecturas, y ninguna de Secrets.
@@ -66,7 +66,7 @@ paper() { [ "$(import -window "$win" -depth 8 -crop 1x1+700+600 txt:- | grep -o 
 # start OPCIONES_DEL_CLÚSTER: abre la aplicación y espera su ventana.
 start() {
     : >"$log"
-    PATH="${path:-$PWD/tools/fake:$PATH}" VENULE_FAKE_ARGS="--log $log $1" "$tmp/venule" >"$tmp/out" 2>&1 &
+    PATH="${path:-$PWD/tools/fake:$PATH}" GAVIERO_FAKE_ARGS="--log $log $1" "$tmp/gaviero" >"$tmp/out" 2>&1 &
     app_pid=$!
     within 3 window || fail "la ventana no sale en 3 s"
 }
@@ -83,11 +83,11 @@ close_window() {
     within 2 no_proxy || fail "$1: queda un proxy vivo"
 }
 
-# VENULE_BIN: prueba ese programa, por ejemplo el que deja tools/package.sh, en vez de compilarlo.
-if [ -n "${VENULE_BIN:-}" ]; then
-    cp "$VENULE_BIN" "$tmp/venule" || fail "no existe $VENULE_BIN"
+# GAVIERO_BIN: prueba ese programa, por ejemplo el que deja tools/package.sh, en vez de compilarlo.
+if [ -n "${GAVIERO_BIN:-}" ]; then
+    cp "$GAVIERO_BIN" "$tmp/gaviero" || fail "no existe $GAVIERO_BIN"
 else
-    blood build venule.main -o "$tmp/venule" >"$tmp/out" 2>&1 || fail "no compila"
+    blood build gaviero.main -o "$tmp/gaviero" >"$tmp/out" 2>&1 || fail "no compila"
 fi
 
 if [ -z "${DISPLAY:-}" ]; then
@@ -261,13 +261,13 @@ close_window "con los logs abiertos"
 
 # Latido apunta lo que ve en un archivo privado, también con la ventana oculta, y recuerda cómo se dejó.
 rm -rf "$XDG_STATE_HOME"
-history() { ls "$XDG_STATE_HOME"/venule/latido-????????????????????????????????; }
+history() { ls "$XDG_STATE_HOME"/gaviero/latido-????????????????????????????????; }
 opened=$(date +%s)
 start ""
 sleep 1.5
 xdotool mousemove --window "$win" 1231 85 click 1
-within 2 grep -sqx 'rango 86400' "$XDG_STATE_HOME/venule/latido-vista" || fail "no recuerda el periodo elegido"
-[ "$(stat -c %a "$XDG_STATE_HOME/venule" "$(history)" | tr '\n' ' ')" = "700 600 " ] || fail "el historial no es privado"
+within 2 grep -sqx 'rango 86400' "$XDG_STATE_HOME/gaviero/latido-vista" || fail "no recuerda el periodo elegido"
+[ "$(stat -c %a "$XDG_STATE_HOME/gaviero" "$(history)" | tr '\n' ' ')" = "700 600 " ] || fail "el historial no es privado"
 grep -q '^[0-9]* D tienda pagos-api 1 3 x$' "$(history)" || fail "no se apuntan las cargas"
 xdotool windowunmap "$win"
 sleep 12
@@ -287,14 +287,14 @@ sleep 1.5
 first=$app_pid
 start ""
 sleep 1.5
-[ "$(grep -c ' \* D$' "$(history)")" = 1 ] || fail "dos Venules escriben a la vez el mismo historial"
+[ "$(grep -c ' \* D$' "$(history)")" = 1 ] || fail "dos Gavieros escriben a la vez el mismo historial"
 kill -9 "$first"
 wait "$first" 2>/dev/null
 # Dice cómo está todo al tomar el relevo y otra vez en su lectura siguiente.
-within 12 sh -c "[ \$(grep -c ' \* D\$' '$(history)') -ge 2 ]" || fail "la segunda Venule no sigue con el historial"
-win=$(xdotool search --onlyvisible --pid "$app_pid" --name '^Venule$' | head -1)
+within 12 sh -c "[ \$(grep -c ' \* D\$' '$(history)') -ge 2 ]" || fail "la segunda Gaviero no sigue con el historial"
+win=$(xdotool search --onlyvisible --pid "$app_pid" --name '^Gaviero$' | head -1)
 close_window "la segunda de dos"
-grep -vqE '^(venule-latido 1|[0-9]+ (\+ [0-9]+ [DSAJNU]|\* [DSAJNU]|[DSA] [^ ]+ [^ ]+ ([0-9]+ [0-9]+ [x~v]|!)|N - [^ ]+ ([0-9]+|-) ([0-9]+|-) [x~v]|J [^ ]+ [^ ]+ [0-9]+ [xv]))?$' "$(history)" && fail "hay líneas estropeadas en el historial"
+grep -vqE '^(gaviero-latido 1|[0-9]+ (\+ [0-9]+ [DSAJNU]|\* [DSAJNU]|[DSA] [^ ]+ [^ ]+ ([0-9]+ [0-9]+ [x~v]|!)|N - [^ ]+ ([0-9]+|-) ([0-9]+|-) [x~v]|J [^ ]+ [^ ]+ [0-9]+ [xv]))?$' "$(history)" && fail "hay líneas estropeadas en el historial"
 
 # El tema sigue al sistema con la ventana abierta, hasta que se elige uno a mano. El portal de mentira
 # tarda lo que diga "$tmp/slow".
@@ -320,7 +320,7 @@ echo 2 >"$tmp/scheme"
 path="$tmp:$PWD/tools/fake:$PATH" start ""
 never "$dark" || fail "la primera vez, con el sistema en claro, se ve oscura un momento"
 paper "$light" || fail "con el sistema en claro no sale clara"
-[ "$(cat "$XDG_STATE_HOME/venule/tema")" = claro ] || fail "no recuerda el tema del sistema"
+[ "$(cat "$XDG_STATE_HOME/gaviero/tema")" = claro ] || fail "no recuerda el tema del sistema"
 echo 1 >"$tmp/scheme"
 within 15 paper "$dark" || fail "no sigue al sistema cuando pasa a oscuro"
 xdotool mousemove --window "$win" 170 762 click 1
@@ -360,7 +360,7 @@ no_proxy || fail "hay un proxy sin kubectl"
 close_window "sin kubectl"
 
 # Sin pantalla no hay ventana, pero tampoco se queda el proxy.
-env -u DISPLAY -u WAYLAND_DISPLAY PATH="$PWD/tools/fake:$PATH" VENULE_FAKE_ARGS="--log $log" "$tmp/venule" >"$tmp/out" 2>&1
+env -u DISPLAY -u WAYLAND_DISPLAY PATH="$PWD/tools/fake:$PATH" GAVIERO_FAKE_ARGS="--log $log" "$tmp/gaviero" >"$tmp/out" 2>&1
 [ $? = 2 ] || fail "sin pantalla tenía que salir con 2"
 within 2 no_proxy || fail "sin pantalla queda un proxy vivo"
 

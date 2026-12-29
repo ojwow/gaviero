@@ -1,5 +1,5 @@
 /// Lo que hay detrás de una entrada: su Service, las direcciones que da el clúster para él y sus pods.
-namespace venule
+namespace gaviero
 
 /// Un puerto de un Service.
 struct Door {

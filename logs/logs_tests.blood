@@ -1,5 +1,5 @@
 /// Tests del búfer de los logs, del orden de las horas, de los filtros y de por dónde va el usuario.
-namespace venule
+namespace gaviero
 
 /// Una línea del segundo `at`, con su orden de llegada.
 fn line_at(at: i64, seq: u64, text: str) -> LogLine {

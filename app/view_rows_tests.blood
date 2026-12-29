@@ -1,5 +1,5 @@
 /// Tests de lo que enseña cada lista y de lo que pasa al abrir una fila.
-namespace venule
+namespace gaviero
 
 /// Una lista recién llegada, en su pantalla.
 fn listed_in(route: Route, move rows: Rows) -> State {

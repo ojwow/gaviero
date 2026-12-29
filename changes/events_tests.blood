@@ -1,5 +1,5 @@
 /// Tests de la sección Eventos: cómo se piden, qué se ve y adónde lleva cada fila.
-namespace venule
+namespace gaviero
 
 fn event_group(kind: str, name: str, reason: str, word: str, age: i64) -> EventGroup {
     EventGroup {

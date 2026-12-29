@@ -1,6 +1,6 @@
 /// Latido en pantalla: los filtros, las filas que se ven, el instante señalado y las teclas. Qué filas hay está en
 /// `latido.blood`, y cómo se dibuja un trazo, en `view_trace.blood`.
-namespace venule
+namespace gaviero
 
 /// El alto de un trazo en una fila.
 const TRACE_H: f32 = 36.0
@@ -369,7 +369,7 @@ fn since_text(mut v: ui.View<Msg>, s: State, axis: TimeAxis, w: f32) -> str {
     if v.measure_text(long, s.theme.font(SMALL_PT)) <= w { long } else { fill(tr(s.lang, .SinceDay), parts) }
 }
 
-/// Ninguna lista se leía en esa columna: Venule estaba cerrada, el PC dormido o el clúster sin responder.
+/// Ninguna lista se leía en esa columna: Gaviero estaba cerrado, el PC dormido o el clúster sin responder.
 fn State.unseen(s: State, axis: TimeAxis, column: u64) -> bool {
     for track in 0..TRACKED.len {
         let from = axis.from + axis.step * column.to_f64()

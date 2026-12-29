@@ -1,6 +1,6 @@
 /// El panel del detalle: lo que se sabe de la caja abierta o, si no hay ninguna, de la carga. Campos y valores, tal como
 /// los da el clúster.
-namespace venule
+namespace gaviero
 
 const LINE_H: f32 = 22.0
 const FIELD_GAP: f32 = 3.0

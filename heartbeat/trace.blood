@@ -1,5 +1,5 @@
 /// El trazo de una carga: de lo que se vio en cada columna de píxeles a las líneas que hay que dibujar. Solo cuentas.
-namespace venule
+namespace gaviero
 
 /// Los márgenes de arriba y de abajo: el de las réplicas, y el de los usos, que van de 0 a 100.
 const TRACE_PAD: f32 = 9.0

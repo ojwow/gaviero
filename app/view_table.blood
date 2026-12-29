@@ -1,6 +1,6 @@
 /// La tabla de todas las listas, en pantalla: el filtro, los títulos que ordenan, las filas que se ven y las
 /// teclas. Lo que cambia va en mensajes; el orden y las medidas están en `table.blood`.
-namespace venule
+namespace gaviero
 
 const FILTER_W: f32 = 221.0
 /// Lo que queda por encima y por debajo del texto de una fila para el marco del foco.

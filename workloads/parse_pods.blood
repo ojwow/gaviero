@@ -1,5 +1,5 @@
 /// Los pods y sus eventos, del JSON de la API al modelo.
-namespace venule
+namespace gaviero
 
 /// Algo que Kubernetes ha dicho de un pod, una o varias veces.
 struct Event {

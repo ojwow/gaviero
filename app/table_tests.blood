@@ -1,5 +1,5 @@
 /// Tests de la tabla con filas que no son de Kubernetes: orden, filtro, lo que no se mueve y las medidas.
-namespace venule
+namespace gaviero
 
 struct Fruit {
     name: str,

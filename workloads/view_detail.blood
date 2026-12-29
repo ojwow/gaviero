@@ -1,5 +1,5 @@
 /// El detalle de una carga: cómo está, sus pestañas y los avisos. Lo que lleva cada pestaña está en su archivo.
-namespace venule
+namespace gaviero
 
 /// Desde el ancho de la pantalla, sin el menú, a partir del cual el panel va al lado del mapa y todo cabe en una línea.
 const DETAIL_WIDE_W: f32 = 848.0

@@ -1,5 +1,5 @@
 /// La sección Eventos sin dibujarla: qué se lee, qué se enseña y adónde lleva cada fila. Se guarda en `State.events`.
-namespace venule
+namespace gaviero
 
 /// Los que se leen como mucho. Con más, se dice.
 const EVENT_LIMIT: u64 = 5_000
@@ -95,7 +95,7 @@ fn choose_events(mut s: State, held: bool) {
     s.events.unowned = unowned.len()
 }
 
-/// Adónde lleva el objeto de una fila, si Venule tiene pantalla para él.
+/// Adónde lleva el objeto de una fila, si Gaviero tiene pantalla para él.
 fn event_route(s: State, g: EventGroup) -> Option<Route> {
     let kind = g.object_kind
     let (word, name) = match kind {

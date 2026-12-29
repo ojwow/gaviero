@@ -1,8 +1,8 @@
 /// El recorrido de una dirección, paso a paso, y dónde se corta. Función pura.
 ///
-/// Solo mira lo que dice la configuración: Venule no envía ninguna petición. Un paso está cortado cuando los datos lo
+/// Solo mira lo que dice la configuración: Gaviero no envía ninguna petición. Un paso está cortado cuando los datos lo
 /// demuestran; si apuntan a ello y no lo prueban, queda sin confirmar.
-namespace venule
+namespace gaviero
 
 @derive(Copy, Eq)
 enum StepState {

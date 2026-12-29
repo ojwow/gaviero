@@ -1,5 +1,5 @@
 /// Tests de lo que se lee de los operadores: OLM, OLM v1, Helm, los CRD y sus objetos.
-namespace venule
+namespace gaviero
 
 const CSV_ARGO: str = r#"{"metadata":{"name":"argocd-operator.v2.14.3","namespace":"argocd"},
  "spec":{"displayName":"Argo CD","version":"2.14.3","provider":{"name":"Argo CD Community"},

@@ -1,5 +1,5 @@
 /// Tests de Latido: qué filas salen y en qué orden, el instante señalado, las teclas y lo que se recuerda.
-namespace venule
+namespace gaviero
 
 /// Las horas de los datos, a partir de `AT`.
 const HOUR: i64 = 3600
@@ -363,7 +363,7 @@ test "what was seen before the file is read goes after what the file says" {
 
 test "when the history cannot be saved it says so, quietly" {
     let s = beating()
-    let why = "El historial no se puede guardar en el disco: se perderá al cerrar Venule."
+    let why = "El historial no se puede guardar en el disco: se perderá al cerrar Gaviero."
     assert !screen(s.clone(), 1440.0, 1000.0).texts().contains(why)
     apply_reply(mut s, Reply.Keeping { saved: false })
     let x = screen(s.clone(), 1440.0, 1000.0)

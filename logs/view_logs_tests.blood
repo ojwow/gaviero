@@ -1,5 +1,5 @@
 /// Tests de los logs en pantalla y de lo que la ventana les pide a las tareas, sin red.
-namespace venule
+namespace gaviero
 
 /// Los textos que pinta el recuadro, un renglón por línea.
 fn Screen.painted(x: Screen) -> str {

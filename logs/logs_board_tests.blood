@@ -1,5 +1,5 @@
 /// Tests de qué contenedores se leen y de qué se hace cuando uno arranca, acaba, se reinicia o desaparece.
-namespace venule
+namespace gaviero
 
 const WEB: LogSubject = LogSubject.Workload { kind: .Deployment, r#namespace: "tienda", name: "web" }
 

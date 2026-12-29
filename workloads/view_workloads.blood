@@ -1,5 +1,5 @@
 /// Las listas de Deployments, StatefulSets, DaemonSets y Autoescalado.
-namespace venule
+namespace gaviero
 
 fn workload_columns() -> Vec<Column> {
     [

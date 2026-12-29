@@ -1,9 +1,9 @@
 /// Tests del archivo del historial, en una carpeta temporal de verdad.
-namespace venule
+namespace gaviero
 
-/// Una carpeta nueva dentro de la temporal; dentro irá la de Venule, que aún no existe.
+/// Una carpeta nueva dentro de la temporal; dentro irá la de Gaviero, que aún no existe.
 fn fresh_home() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
-    let home = "${std.sys.temp_dir()}/venule-historial-${random_name() ?? "x"}"
+    let home = "${std.sys.temp_dir()}/gaviero-historial-${random_name() ?? "x"}"
     std.sys.Fs.create_dir_mode(home, PRIVATE_MODE) ?? ()
     home
 }
@@ -37,7 +37,7 @@ fn changes_in(path: str) -> str needs { std.sys.Fs } {
 test "what is noted is written at once, private, and read the next time" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let home = fresh_home()
-        let dir = "$home/estado/venule"
+        let dir = "$home/estado/gaviero"
         let path = history_path(dir, "https://uno:6443", "casa")
         let now = wall_seconds()
         for turn in 0..2i64 {
@@ -75,7 +75,7 @@ test "each cluster has its own file, and its name does not tell which" {
     assert history_path("", "https://uno:6443", "casa") == ""
 }
 
-test "two venules on the same cluster: one writes, and the other takes over when it closes" {
+test "two gavieros on the same cluster: one writes, and the other takes over when it closes" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let home = fresh_home()
         let path = "$home/latido"
@@ -198,7 +198,7 @@ test "a file with too much, open to others or of another version is written agai
         tidy_history(path, now)?
         assert std.sys.Fs.stat(path)?.inode == inode
         // La de otra versión se guarda entera y se aprovecha lo que se entiende.
-        let newer = "venule-latido 7\n$now $PAGOS 1 3 x\n$now ? algo nuevo\n"
+        let newer = "gaviero-latido 7\n$now $PAGOS 1 3 x\n$now ? algo nuevo\n"
         std.sys.Fs.write_atomic(path, newer)?
         assert told_in(home, path) == ""
         assert text_of("$path.antes") == newer
@@ -252,7 +252,7 @@ test "a file deleted while it is being written starts again with all that is kno
     }
 }
 
-test "how the screen was left is kept, also while another venule writes" {
+test "how the screen was left is kept, also while another gaviero writes" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let home = fresh_home()
         assert save_looks(home, [Ink.Look("a"), Ink.Note(Entry.Start { track: 0, at: T0 }), Ink.Look("b")]).len() == 1
@@ -362,7 +362,7 @@ fn columns_of(text: str) -> Vec<str> {
     out
 }
 
-test "the venule that takes over writes what it noted while it waited" {
+test "the gaviero that takes over writes what it noted while it waited" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let home = fresh_home()
         let path = "$home/latido"
@@ -427,7 +427,7 @@ test "a file that cannot be tidied is written all the same" {
         let home = fresh_home()
         let path = "$home/latido"
         let now = wall_seconds()
-        for text in [hourly(now - 60, 9), "venule-latido 7${hourly(now - 60, 2)[HISTORY_HEAD.len..hourly(now - 60, 2).len]}"] {
+        for text in [hourly(now - 60, 9), "gaviero-latido 7${hourly(now - 60, 2)[HISTORY_HEAD.len..hourly(now - 60, 2).len]}"] {
             replace_file(path, text)?
             provide { NoRoomToRewrite } { assert told_in(home, path) == "" }
             // Ni se pierde lo que había ni queda nada a medias.
@@ -458,7 +458,7 @@ test "a clock that is ahead by mistake does not lose the history" {
 
 fn is_untidy(path: str, now: i64) -> bool needs { std.sys.Fs } { try { load_history(path, now)?.untidy } catch { std.sys.IoError { .. } => false } }
 
-test "with venule always open the file is tidied every so often, and writing goes on" {
+test "with gaviero always open the file is tidied every so often, and writing goes on" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let home = fresh_home()
         let path = "$home/latido"

@@ -1,5 +1,5 @@
 /// Tests de la conexión, con un `http.Client` de mentira.
-namespace venule
+namespace gaviero
 
 const PODS_URL: str = "http://localhost/api/v1/namespaces/tienda/pods?limit=500&labelSelector=app%3Dpagos-api"
 const SERVICES_URL: str = "http://localhost/api/v1/namespaces/tienda/services?limit=500"
@@ -116,7 +116,7 @@ fn graph_error(d: Workload) -> Option<KubeError> needs { http.Client, std.tasks.
 }
 
 test "messages are the agreed ones" {
-    assert message(.Es, .NoKubectl) == "No encuentro kubectl. Instálalo y vuelve a abrir Venule."
+    assert message(.Es, .NoKubectl) == "No encuentro kubectl. Instálalo y vuelve a abrir Gaviero."
     assert message(.Es, .NoSetpriv) == "Falta setpriv (paquete util-linux)."
     assert message(.Es, .NoPrivateDir) == "No puedo crear una carpeta privada para la conexión."
     assert message(.Es, .NoContext) == "kubectl no tiene ningún clúster activo."
@@ -125,7 +125,7 @@ test "messages are the agreed ones" {
     assert message(.Es, KubeError.NoProxy { detail: "" }) == "kubectl no ha podido abrir la conexión."
     assert message(.Es, KubeError.NoProxy { detail: "error: no" }) == "kubectl no ha podido abrir la conexión. error: no"
     assert message(.Es, .Login) == "Tu sesión del clúster ha caducado. Vuelve a iniciarla en la terminal."
-    assert message(.Es, .ProxyGone) == "Se ha cortado la conexión con kubectl. Cierra Venule y vuelve a abrirlo."
+    assert message(.Es, .ProxyGone) == "Se ha cortado la conexión con kubectl. Cierra Gaviero y vuelve a abrirlo."
     assert message(.Es, KubeError.Forbidden { list: .CronJobs }) == "No tienes permiso para ver CronJobs."
     assert message(.Es, KubeError.Missing { list: .NodeUsage }) == "El clúster no ofrece el uso de los nodos."
     assert message(.Es, .Expired) == "La lista ha cambiado mientras se leía. Vuelve a cargarla."

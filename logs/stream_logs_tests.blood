@@ -1,5 +1,5 @@
 /// Tests de las tareas de los logs, con un servidor de mentira que escucha en un socket de verdad.
-namespace venule
+namespace gaviero
 
 /// Lo que contesta el servidor y lo que le han pedido.
 struct Book {

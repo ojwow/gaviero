@@ -1,6 +1,6 @@
 /// La pestaña Latido de una carga: su trazo en grande, con los mismos periodos e instante señalado que la pantalla Latido, y
 /// debajo sus baches y los ratos sin datos, uno a uno.
-namespace venule
+namespace gaviero
 
 const BIG_TRACE_H: f32 = 110.0
 /// El hueco entre los periodos y las horas, y entre el trazo y lo que vale.

@@ -1,6 +1,6 @@
 /// La sección Eventos en pantalla: las columnas, lo que dice cada fila y la línea de los filtros. La tabla es la de todas
 /// las listas (`view_table.blood`).
-namespace venule
+namespace gaviero
 
 /// La línea de los filtros, debajo del título.
 const EVENTS_BAR_H: f32 = 36.0

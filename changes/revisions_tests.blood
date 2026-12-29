@@ -1,5 +1,5 @@
 /// Tests de las versiones de una carga: cuál es la que se pide, qué cambió en cada una y qué falta.
-namespace venule
+namespace gaviero
 
 fn template_json(image: str) -> str { r#"{"metadata":{"labels":{"app":"x"}},"spec":{"containers":[{"name":"app","image":"IMAGE"}]}}"#.replace("IMAGE", image) }
 

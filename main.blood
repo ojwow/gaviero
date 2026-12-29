@@ -1,5 +1,5 @@
 /// La aplicación: une el proxy, las tareas que hablan con el clúster y la ventana.
-namespace venule
+namespace gaviero
 
 const OPEN_W: f32 = 1280.0
 const OPEN_H: f32 = 800.0

@@ -1,5 +1,5 @@
-/// Tipos de Venule y reglas de salud. Funciones puras, sin red ni ventana.
-namespace venule
+/// Tipos de Gaviero y reglas de salud. Funciones puras, sin red ni ventana.
+namespace gaviero
 
 @derive(Copy, Eq)
 enum Health { Broken, Rolling, Healthy }
@@ -246,7 +246,7 @@ fn health_rank(h: Health) -> u8 {
     }
 }
 
-/// El tipo de carga con ese nombre, si es una de las de Venule.
+/// El tipo de carga con ese nombre, si es una de las de Gaviero.
 fn kind_named(word: str) -> Option<Kind> {
     match word {
         "Deployment" => .Some(.Deployment),

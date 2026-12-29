@@ -1,5 +1,5 @@
 /// Tests de Angio en pantalla: qué direcciones se ofrecen, qué se pide y lo que se ve.
-namespace venule
+namespace gaviero
 
 /// Angio abierto con estas entradas.
 fn at_angio(items: Vec<Inlet>) -> State {

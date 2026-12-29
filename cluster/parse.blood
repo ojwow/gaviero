@@ -1,5 +1,5 @@
 /// Del JSON de la API de Kubernetes al modelo. Funciones puras, sin red.
-namespace venule
+namespace gaviero
 
 /// El cuerpo no es JSON válido o no es una lista con `items`.
 struct ParseError {

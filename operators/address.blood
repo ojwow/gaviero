@@ -1,6 +1,6 @@
 /// Las direcciones que vienen del clúster y cómo se abren en el navegador. Las escribe otra persona, así que
 /// solo se abre la que se puede enseñar entera y dice de verdad a qué sitio va.
-namespace venule
+namespace gaviero
 
 /// Una dirección que se puede abrir. Solo la hace `check_address`.
 @derive(Eq)
@@ -129,7 +129,7 @@ const OPENER_NS: u64 = 4_000_000_000
 fn open_address(a: Address) -> Option<Text> needs { std.sys.Process } { open_with(OPENER_COMMAND, a) }
 
 /// Arranca `command` con la dirección como último argumento, tal cual y sin intérprete de órdenes. No acaba con
-/// Venule: es de quien lo ha pedido.
+/// Gaviero: es de quien lo ha pedido.
 fn open_with(command: [str], a: Address) -> Option<Text> needs { std.sys.Process } {
     let cmd = std.sys.command(command[0])
     cmd.args = [command[i].clone() for i in 1..command.len]

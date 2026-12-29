@@ -1,6 +1,6 @@
 /// Las tareas que hablan con el clúster y la que vigila el proxy. Hablan por canales, así que la
 /// ventana nunca espera a la red.
-namespace venule
+namespace gaviero
 
 /// Las filas de una lista que se pide cada poco.
 enum Rows {

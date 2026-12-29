@@ -1,6 +1,6 @@
-/// Lo instalado con Helm. Helm guarda cada versión en un Secret, y a los Secrets Venule no llega: el proxy no los
+/// Lo instalado con Helm. Helm guarda cada versión en un Secret, y a los Secrets Gaviero no llega: el proxy no los
 /// deja pasar. Se le pregunta a `kubectl`, que pide al clúster una tabla con los nombres y las etiquetas, sin contenido.
-namespace venule
+namespace gaviero
 
 /// Lo que se espera a `kubectl`, que la primera vez pregunta también qué listas tiene el clúster.
 const HELM_NS: u64 = 15_000_000_000
@@ -16,7 +16,7 @@ struct Kubectl {
     limit_ns: u64 = HELM_NS,
 }
 
-/// El de verdad, atado al clúster del proxy. Como el proxy, muere si Venule muere.
+/// El de verdad, atado al clúster del proxy. Como el proxy, muere si Gaviero muere.
 ///
 /// Tampoco mira las preferencias del usuario: ver `KUBECTL`.
 fn kubectl_for(context: str) -> Kubectl {

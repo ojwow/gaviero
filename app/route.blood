@@ -1,5 +1,5 @@
 /// Las pantallas: cuáles hay, cuáles salen en el menú y qué listas necesita cada una.
-namespace venule
+namespace gaviero
 
 /// Las pestañas del detalle de una carga.
 @derive(Copy, Eq)

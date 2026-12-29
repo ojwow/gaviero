@@ -1,5 +1,5 @@
 /// Tests de lo que se le pide al clúster para las pantallas de operadores, mirando la petición que sale de verdad.
-namespace venule
+namespace gaviero
 
 const OPERATORS_URL: str = "http://localhost/apis/operators.coreos.com/v1alpha1"
 const CRDS_URL: str = "http://localhost/apis/apiextensions.k8s.io/v1/customresourcedefinitions"
@@ -38,7 +38,7 @@ fn every_ask() -> Vec<Ask> {
     [.Csvs, .Extensions, .CrdMarks, .Crds, Ask.OneCrd("kafkas.kafka.strimzi.io"), .Routes, Ask.Count(kafka.clone()), Ask.Objects(kafka), .PodOwners, .SetOwners]
 }
 
-test "no list of Venule asks the proxy for secrets" {
+test "no list of Gaviero asks the proxy for secrets" {
     for ask in every_ask() { for ns in ["", "tienda"] { assert !ask.request(ns, "")?.url.contains("secrets") } }
     let all: Vec<ListKind> = [.Deployments, .StatefulSets, .DaemonSets, .Jobs, .CronJobs, .Hpas, .Nodes, .NodeUsage, .Pods, .Services, .Ingresses, .Events,
                               .Operators, .Releases, .Crds, .Objects]

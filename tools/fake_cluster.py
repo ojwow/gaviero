@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Clúster inventado para probar Venule: la parte de la API de Kubernetes que usa, con
+"""Clúster inventado para probar Gaviero: la parte de la API de Kubernetes que usa, con
 datos siempre iguales y fechas relativas a ahora. Solo escucha en 127.0.0.1 o en un socket Unix, y
 solo admite GET.
 
@@ -649,7 +649,7 @@ def print_helm_table(options):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Clúster inventado para probar Venule.")
+    parser = argparse.ArgumentParser(description="Clúster inventado para probar Gaviero.")
     parser.add_argument("--port", type=int, default=0, help="0 elige uno libre")
     parser.add_argument("--unix-socket", metavar="RUTA", help="escucha aquí y no en un puerto")
     parser.add_argument("--workloads", type=int, default=len(SPECIAL), help="Deployments, StatefulSets y DaemonSets")

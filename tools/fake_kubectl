@@ -1,10 +1,10 @@
 #!/bin/sh
 # kubectl de mentira: `config current-context`, `config view`, `proxy` y la tabla de los Secrets de Helm, contra
 # tools/fake_cluster.py.
-# El namespace del contexto es VENULE_FAKE_NAMESPACE; sin ella, tienda.
-# Las opciones del clúster van en VENULE_FAKE_ARGS, separadas por espacios.
+# El namespace del contexto es GAVIERO_FAKE_NAMESPACE; sin ella, tienda.
+# Las opciones del clúster van en GAVIERO_FAKE_ARGS, separadas por espacios.
 tools=$(dirname "$(readlink -f "$0")")
-context=venule-demo
+context=gaviero-demo
 
 fail() { echo "fake_kubectl: $*" >&2; exit 1; }
 
@@ -24,21 +24,21 @@ case "$*" in
 esac
 if [ "$place" != - ]; then
     # shellcheck disable=SC2086
-    exec python3 "$tools/fake_cluster.py" $VENULE_FAKE_ARGS --helm-table "$place"
+    exec python3 "$tools/fake_cluster.py" $GAVIERO_FAKE_ARGS --helm-table "$place"
 fi
 
 case "$1 $2" in
     "config current-context") echo "$context"; exit 0 ;;
     "config view")
         [ "$*" = "config view --minify --context=$context -o jsonpath={.contexts[0].context.namespace}|{.clusters[0].cluster.server}" ] || fail "orden no admitida: $*"
-        printf '%s|%s' "${VENULE_FAKE_NAMESPACE-tienda}" "${VENULE_FAKE_SERVER-https://demo.example:6443}"
+        printf '%s|%s' "${GAVIERO_FAKE_NAMESPACE-tienda}" "${GAVIERO_FAKE_SERVER-https://demo.example:6443}"
         exit 0
         ;;
     "proxy "*) shift ;;
     *) fail "orden no admitida: $*" ;;
 esac
 
-# Lo único que puede dejar pasar el proxy: las listas que usa Venule y los logs.
+# Lo único que puede dejar pasar el proxy: las listas que usa Gaviero y los logs.
 paths='^/apis/apps/v1/(namespaces/[a-z0-9-]+/)?(deployments|statefulsets|daemonsets|replicasets|controllerrevisions)$'
 paths="$paths,"'^/apis/batch/v1/(namespaces/[a-z0-9-]+/)?(jobs|cronjobs)$'
 paths="$paths,"'^/apis/autoscaling/v2/(namespaces/[a-z0-9-]+/)?horizontalpodautoscalers$'
@@ -78,4 +78,4 @@ done
 
 # Con exec, las señales llegan al servidor. Sin comillas a propósito: son varias opciones.
 # shellcheck disable=SC2086
-exec python3 "$tools/fake_cluster.py" $VENULE_FAKE_ARGS --unix-socket "$socket"
+exec python3 "$tools/fake_cluster.py" $GAVIERO_FAKE_ARGS --unix-socket "$socket"

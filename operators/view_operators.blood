@@ -1,6 +1,6 @@
 /// Las pantallas de operadores: los instalados, las versiones de Helm, los recursos propios y sus objetos. Las
 /// cuatro son la tabla de siempre; aquí está lo que dice cada fila, y el menú con las direcciones de un operador.
-namespace venule
+namespace gaviero
 
 /// Una fila de los instalados, con la raya de debajo: lleva dos renglones.
 const OPERATOR_H: f32 = 75.0

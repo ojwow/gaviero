@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Venule
+Name=Gaviero
 Comment=Look at your Kubernetes cluster without touching it
 Comment[es]=Mira tu clúster de Kubernetes, sin tocar nada
 Exec="@BIN@"
-Icon=venule
+Icon=gaviero
 Terminal=false
 Categories=Development;
 Keywords=kubernetes;k8s;deploy;pods;

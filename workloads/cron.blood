@@ -1,5 +1,5 @@
 /// El horario de un CronJob: con palabras, y cuándo le toca otra vez. Solo se dice lo que es seguro.
-namespace venule
+namespace gaviero
 
 /// Un horario en sus cinco partes. `*` y `?` valen lo mismo; vacío si no tiene esa forma.
 fn cron_parts(expr: str) -> Vec<str> {

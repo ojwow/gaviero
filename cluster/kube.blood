@@ -1,5 +1,5 @@
 /// Lo que se le pide al clúster: peticiones GET por el proxy de `proxy.blood`, y sus fallos.
-namespace venule
+namespace gaviero
 
 @derive(std.Eq)
 enum KubeError {
@@ -9,7 +9,7 @@ enum KubeError {
     NoContext,
     /// kubectl ha acabado sin abrir el proxy. `detail` es lo último que ha dicho.
     NoProxy { detail: str },
-    /// kubectl ha acabado con Venule abierto.
+    /// kubectl ha acabado con Gaviero abierto.
     ProxyGone,
     Unreachable,
     /// Las credenciales han caducado: no es de una lista sino de todo el clúster.
@@ -35,7 +35,7 @@ const MAX_EVENTS: u64 = 20
 /// `Host`, y `kubectl proxy` rechaza las que no son de este PC.
 const API: str = "http://localhost"
 
-/// Cada lista que Venule pide. Para el proxy están en `accepted_paths`.
+/// Cada lista que Gaviero pide. Para el proxy están en `accepted_paths`.
 @derive(Copy, Eq)
 enum ListKind {
     Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, Hpas,

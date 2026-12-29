@@ -1,5 +1,5 @@
 /// Tests de las pantallas y del menú.
-namespace venule
+namespace gaviero
 
 /// Todas las pantallas: las del menú y el detalle de cada tipo de carga.
 fn every_route() -> Vec<Route> {

@@ -22,7 +22,7 @@ fail() {
 
 # Con espacios, que es donde se rompen las comillas.
 home="$tmp/mi casa"
-src="$tmp/mis cosas/venule"
+src="$tmp/mis cosas/gaviero"
 mkdir -p "$home" "$src"
 tar -c --exclude=./.git --exclude=./.blood . | tar -x -C "$src"
 as_user=()
@@ -119,43 +119,43 @@ run "$src/install.sh" --check || fail "--check falla: ¿faltan paquetes en este 
 
 # Lo que ya hubiera no se toca.
 mkdir -p "$home/.local/wgpu-native" "$home/.local/bin"
-echo mio | tee "$home/.local/wgpu-native/algo" >"$home/.local/bin/venule"
+echo mio | tee "$home/.local/wgpu-native/algo" >"$home/.local/bin/gaviero"
 chown -R --reference="$home" "$home/.local"
 run "$src/install.sh" && fail "sigue adelante con otro wgpu-native"
 expect "wgpu-native exists, but it is not"
 [ "$(cat "$home/.local/wgpu-native/algo")" = mio ] || fail "ha tocado otro wgpu-native"
 rm -r "$home/.local/wgpu-native"
-run "$src/install.sh" && fail "sigue adelante con otro venule"
+run "$src/install.sh" && fail "sigue adelante con otro gaviero"
 expect "this installer did not put it there"
-[ "$(cat "$home/.local/bin/venule")" = mio ] || fail "ha tocado otro venule"
+[ "$(cat "$home/.local/bin/gaviero")" = mio ] || fail "ha tocado otro gaviero"
 [ -e "$home/.blood" ] && fail "ha descargado antes de comprobar"
-rm "$home/.local/bin/venule"
+rm "$home/.local/bin/gaviero"
 # Un wgpu-native bueno con un compilador ajeno: se dice al comprobar, no después de descargar.
 mkdir -p "$home/.local/wgpu-native/bin"
 echo '#!/bin/sh' >"$home/.local/wgpu-native/bin/wgpu-cc"
 chown -R --reference="$home" "$home/.local"
 inside "wgpu_ready() { true; }; check_existing" && fail "da por bueno un compilador ajeno"
-expect "wgpu-cc exists and is not from Venule"
+expect "wgpu-cc exists and is not from Gaviero"
 rm -r "$home/.local/wgpu-native"
 
 # Instalar.
 echo "Instalando; tarda un poco..."
 run "$src/install.sh" || fail "no se instala"
-bin="$home/.local/bin/venule"
-for file in "$bin" "$home/.local/share/applications/venule.desktop" \
-    "$home/.local/share/icons/hicolor/scalable/apps/venule.svg" "$home/.local/share/venule/NOTICE" \
-    "$home/.local/share/venule/fonts/OFL-AtkinsonHyperlegibleNext.txt"; do
+bin="$home/.local/bin/gaviero"
+for file in "$bin" "$home/.local/share/applications/gaviero.desktop" \
+    "$home/.local/share/icons/hicolor/scalable/apps/gaviero.svg" "$home/.local/share/gaviero/NOTICE" \
+    "$home/.local/share/gaviero/fonts/OFL-AtkinsonHyperlegibleNext.txt"; do
     [ -s "$file" ] || fail "no está $file"
 done
-grep -qxF "Exec=\"$bin\"" "$home/.local/share/applications/venule.desktop" || fail "el .desktop no abre $bin"
+grep -qxF "Exec=\"$bin\"" "$home/.local/share/applications/gaviero.desktop" || fail "el .desktop no abre $bin"
 if command -v desktop-file-validate >/dev/null; then
-    desktop-file-validate "$home/.local/share/applications/venule.desktop" || fail "el .desktop no es válido"
+    desktop-file-validate "$home/.local/share/applications/gaviero.desktop" || fail "el .desktop no es válido"
 fi
 for name in Next-400 Next-600 Mono-400; do
-    cmp -s "$src/assets/fonts/AtkinsonHyperlegible$name.ttf" "$home/.local/share/venule/fonts/AtkinsonHyperlegible$name.ttf" ||
+    cmp -s "$src/assets/fonts/AtkinsonHyperlegible$name.ttf" "$home/.local/share/gaviero/fonts/AtkinsonHyperlegible$name.ttf" ||
         fail "no está la letra $name"
 done
-[ -z "$(find "$home" -name '.venule.*')" ] || fail "quedan carpetas de trabajo"
+[ -z "$(find "$home" -name '.gaviero.*')" ] || fail "quedan carpetas de trabajo"
 # Otra vez, con la carpeta descomprimida encima de una versión anterior: no descarga nada y reemplaza lo suyo.
 echo 'fn main() { esto no compila }' | tee "$src/view_list.blood" >"$src/view_list_tests.blood"
 run "$src/install.sh" || fail "no se puede instalar encima"
@@ -177,14 +177,14 @@ export DISPLAY
 env -i -C / HOME="$home" DISPLAY="$DISPLAY" PATH="$src/tools/fake:/usr/bin:/bin" "${as_user[@]}" "$bin" >"$tmp/out" 2>&1 &
 app_pid=$!
 for _ in $(seq 60); do
-    win=$(xdotool search --onlyvisible --name '^Venule$' 2>/dev/null | head -1)
+    win=$(xdotool search --onlyvisible --name '^Gaviero$' 2>/dev/null | head -1)
     [ -n "$win" ] && break
     sleep 0.1
 done
 [ -n "$win" ] || fail "el programa instalado no abre su ventana"
 sleep 1
 for name in Next-400 Mono-400; do
-    grep -qF "/.local/share/venule/fonts/AtkinsonHyperlegible$name.ttf" "/proc/$app_pid/maps" || fail "no usa la letra $name instalada"
+    grep -qF "/.local/share/gaviero/fonts/AtkinsonHyperlegible$name.ttf" "/proc/$app_pid/maps" || fail "no usa la letra $name instalada"
 done
 xdotool windowfocus "$win" key ctrl+q
 wait "$app_pid" || fail "el programa instalado acaba mal"
@@ -192,20 +192,20 @@ app_pid=''
 
 # Desinstalar: también se van las carpetas a medio hacer y el compilador, si nadie lo ha cambiado.
 compiler="$home/.local/wgpu-native/bin/wgpu-cc"
-mkdir "$home/.blood/toolchains/.venule.Ab12Cd" "$home/.local/.venule.Ab12Cd" "$home/.local/bin/.venule.mia" "$home/.local/bin/.venule.Ab12Cd"
-echo x >"$home/.local/.venule.Ab12Cd/wgpu.zip"
-ln -s "$home/.blood" "$home/.local/share/applications/.venule.Ab12Cd"
+mkdir "$home/.blood/toolchains/.gaviero.Ab12Cd" "$home/.local/.gaviero.Ab12Cd" "$home/.local/bin/.gaviero.mia" "$home/.local/bin/.gaviero.Ab12Cd"
+echo x >"$home/.local/.gaviero.Ab12Cd/wgpu.zip"
+ln -s "$home/.blood" "$home/.local/share/applications/.gaviero.Ab12Cd"
 chown -R -h --reference="$home" "$home/.local" "$home/.blood"
 run "$src/install.sh" --uninstall || fail "no se desinstala"
 expect "Blood (~/.blood) and wgpu-native (~/.local/wgpu-native) are still there"
 grep -q "wgpu-cc" "$tmp/out" && fail "habla de un compilador que ha quitado"
 [ -e "$compiler" ] && fail "queda el compilador"
-[ -d "$home/.local/bin/.venule.mia" ] || fail "ha quitado una carpeta que no era suya"
-[ -L "$home/.local/share/applications/.venule.Ab12Cd" ] || fail "ha quitado un enlace que no era suyo"
-rm -r "$home/.local/bin/.venule.mia" "$home/.local/share/applications/.venule.Ab12Cd"
+[ -d "$home/.local/bin/.gaviero.mia" ] || fail "ha quitado una carpeta que no era suya"
+[ -L "$home/.local/share/applications/.gaviero.Ab12Cd" ] || fail "ha quitado un enlace que no era suyo"
+rm -r "$home/.local/bin/.gaviero.mia" "$home/.local/share/applications/.gaviero.Ab12Cd"
 # El historial de Latido es del usuario: se queda.
-[ -d "$home/.local/state/venule" ] || fail "ha quitado el historial"
-left=$(find "$home" -path "$home/.local/state" -prune -o \( -iname '*venule*' -o -name instalado -o -name compilador \) -print)
+[ -d "$home/.local/state/gaviero" ] || fail "ha quitado el historial"
+left=$(find "$home" -path "$home/.local/state" -prune -o \( -iname '*gaviero*' -o -name instalado -o -name compilador \) -print)
 [ -z "$left" ] || fail "quedan restos: $left"
 for file in "$home/.blood/default/blood" "$home/.local/wgpu-native/lib/libwgpu_native.so"; do
     [ -e "$file" ] || fail "ha quitado $file"
@@ -216,9 +216,9 @@ expect "is not installed"
 # Restos de una instalación que no llegó a acabar, y un compilador cambiado a mano: ese se queda.
 inside 'install_compiler' || fail "no se puede volver a poner el compilador"
 echo '# mío' >>"$compiler"
-mkdir "$home/.local/.venule.Ab12Cd"
-run "$src/install.sh" --uninstall || fail "no quita los restos sin Venule instalado"
-[ -e "$home/.local/.venule.Ab12Cd" ] && fail "quedan restos de una instalación a medias"
+mkdir "$home/.local/.gaviero.Ab12Cd"
+run "$src/install.sh" --uninstall || fail "no quita los restos sin Gaviero instalado"
+[ -e "$home/.local/.gaviero.Ab12Cd" ] && fail "quedan restos de una instalación a medias"
 [ -e "$compiler" ] || fail "ha quitado un compilador cambiado a mano"
 expect "wgpu-cc"
 expect "not removed because it has changed"

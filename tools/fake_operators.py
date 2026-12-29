@@ -11,7 +11,7 @@ OLM_V1 = "apis/olm.operatorframework.io/v1"
 CRDS = "apis/apiextensions.k8s.io/v1"
 LISTS = ("clusterserviceversions", "clusterextensions", "customresourcedefinitions", "secrets", "objects")
 # Lo que lleva dentro cada Secret de Helm. No tiene que salir de aquí.
-FORBIDDEN = base64.b64encode(b"CONTENIDO-QUE-VENULE-NO-PIDE").decode()
+FORBIDDEN = base64.b64encode(b"CONTENIDO-QUE-GAVIERO-NO-PIDE").decode()
 
 READY = {"name": "Ready", "type": "string", "jsonPath": '.status.conditions[?(@.type=="Ready")].status'}
 AGE = {"name": "Age", "type": "date", "jsonPath": ".metadata.creationTimestamp"}
@@ -71,7 +71,7 @@ CSVS = [
     ("panel-gratis.v9.9.9", "Panel gratis\u202e\n", "interno", "9.9.9", "nadie", "Succeeded", "InstallSucceeded", None, [],
      [("Web oficial de Argo CD", "https://argo-cd.readthedocs.io@evil.example/"), ("Ayuda", "javascript:alert(document.cookie)"),
       ("Local", "file:///etc/passwd"), ("argo-cd.readthedocs.io", "https://\u0430rgo-cd.readthedocs.io/en/"),
-      ("Orden", "https://example.com/$(touch${IFS}/tmp/venule-pwned);id"), ("Dos", "https://example.com/\nhttps://evil.example/")]),
+      ("Orden", "https://example.com/$(touch${IFS}/tmp/gaviero-pwned);id"), ("Dos", "https://example.com/\nhttps://evil.example/")]),
 ]
 MESSAGES = {"ComponentUnhealthy": "installing: waiting for deployment strimzi-cluster-operator to become ready: deployment "
                                   "\"strimzi-cluster-operator\" not available: Deployment does not have minimum availability."}

@@ -1,5 +1,5 @@
 /// Tests de Diferencial en pantalla: qué dos pods se eligen, qué se pide y lo que se ve.
-namespace venule
+namespace gaviero
 
 fn aged(name: str, reason: str, created_at: i64) -> PodDetail {
     let p = pod(name, reason)

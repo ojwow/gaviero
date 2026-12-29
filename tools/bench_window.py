@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mide Venule mirando los píxeles de su ventana. Lo llama tools/bench.sh, que pone la pantalla.
+"""Mide Gaviero mirando los píxeles de su ventana. Lo llama tools/bench.sh, que pone la pantalla.
 
     bench_window.py BINARIO [mapa|operadores]
 
@@ -133,8 +133,8 @@ def enter(place):
 
 
 @contextlib.contextmanager
-def venule(binary, options):
-    env = dict(os.environ, PATH=f"{TOOLS}/fake:{os.environ['PATH']}", VENULE_FAKE_ARGS=options)
+def gaviero(binary, options):
+    env = dict(os.environ, PATH=f"{TOOLS}/fake:{os.environ['PATH']}", GAVIERO_FAKE_ARGS=options)
     env.pop("WAYLAND_DISPLAY", None)
     app = subprocess.Popen([binary], env=env)
     try:
@@ -161,12 +161,12 @@ def operators(binary, options, report):
     for name, place in (("Instalados", INSTALLED), ("Recursos propios", OWN_RESOURCES)):
         opened = []
         for _ in range(3):
-            with venule(binary, options):
+            with gaviero(binary, options):
                 wait(lambda: has_text(COUNTER), time.monotonic())
                 time.sleep(1)
                 opened.append(enter(place))
         report(f"300 CRD, entrar en {name} y ver los primeros, lo peor de 3", max(opened), OPEN_LIMIT, f", mediana {statistics.median(opened):.0f}")
-        with venule(binary, options) as app:
+        with gaviero(binary, options) as app:
             wait(lambda: has_text(COUNTER), time.monotonic())
             enter(place)
             # Desde ya, mientras se sigue leyendo lo demás.
@@ -198,7 +198,7 @@ def operators(binary, options, report):
 def measure_maps(binary, big, report):
     """Abrir una carga desde su lista, y lo que gasta su mapa sin tocar nada."""
     for options, name in ((big, ""), (f"{big} --delay 0.2", ", con 0,2 s por respuesta")):
-        with venule(binary, options) as app:
+        with gaviero(binary, options) as app:
             wait(lambda: has_text(COUNTER), time.monotonic())
             enter(DEPLOYMENTS)
             clicks, maps = [], []
@@ -242,12 +242,12 @@ def main():
     times = []
     for _ in range(5):
         start = time.monotonic()
-        with venule(binary, big):
+        with gaviero(binary, big):
             wait(lambda: has_text(COUNTER), start)
             times.append(wait(lambda: is_drawn(TRACE), start))
     report("abrir y ver Latido con sus siete días, lo peor de 5", max(times), OPEN_LIMIT, f", mediana {statistics.median(times):.0f}")
 
-    with venule(binary, big) as app:
+    with gaviero(binary, big) as app:
         wait(lambda: is_drawn(TRACE), time.monotonic())
         time.sleep(2)
 
@@ -270,7 +270,7 @@ def main():
         report("Latido sin tocar nada, CPU", cpu(app.pid, 20), CPU_LIMIT, unit="% de un núcleo")
         report("Latido, memoria", memory(app.pid), MEMORY_LIMIT, unit="MB")
 
-    with venule(binary, big) as app:
+    with gaviero(binary, big) as app:
         wait(lambda: has_text(COUNTER), time.monotonic())
         changes = []
         for _ in range(10):
@@ -281,7 +281,7 @@ def main():
                 time.sleep(0.2)
     report("cambiar de sección, mediana de 20", statistics.median(changes), SECTION_LIMIT, f", lo peor {max(changes):.0f}")
 
-    with venule(binary, big) as app:
+    with gaviero(binary, big) as app:
         wait(lambda: has_text(COUNTER), time.monotonic())
         report("entrar en Pods y ver los primeros", enter(PODS), OPEN_LIMIT)
         time.sleep(3)  # que lleguen todas las páginas
@@ -309,7 +309,7 @@ def main():
     measure_maps(binary, big, report)
 
     # Con el clúster parado 5 s, escribir en la búsqueda se tiene que ver enseguida.
-    with venule(binary, f"{big} --delay 5"):
+    with gaviero(binary, f"{big} --delay 5"):
         opened = time.monotonic()
         wait(lambda: has_text(HEADER), opened)
         click(DEPLOYMENTS)

@@ -1,5 +1,5 @@
 /// Tests de la lectura del JSON de Kubernetes, sobre respuestas de `testdata/`.
-namespace venule
+namespace gaviero
 
 /// 2026-12-23T10:00:00Z, el "ahora" de los tests.
 const NOW: i64 = 1798020000

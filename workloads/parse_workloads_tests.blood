@@ -1,5 +1,5 @@
 /// Tests de StatefulSets, DaemonSets y autoescalado. "Ahora" es `NOW`, las 10:00:00.
-namespace venule
+namespace gaviero
 
 fn one_workload(kind: Kind, item: str) -> Workload fails { ParseError } {
     parse_workloads(kind, r#"{"items":[ITEM]}"#.replace("ITEM", item), NOW)?[0].clone()

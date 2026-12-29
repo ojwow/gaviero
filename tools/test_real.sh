@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prueba Venule contra un servidor de Kubernetes de verdad, creado para la prueba con k3s y sin nodos.
+# Prueba Gaviero contra un servidor de Kubernetes de verdad, creado para la prueba con k3s y sin nodos.
 #   tools/test_real.sh RUTA_DE_K3S [CAPTURA.png]
 # Nunca usa otro clúster: la configuración de kubectl y la carpeta personal son temporales, y
 # sigue solo si esa configuración apunta al k3s que acaba de arrancar aquí.
@@ -30,8 +30,8 @@ within() { # SEGUNDOS ORDEN...
 }
 expect() { grep -q -- "$1" "$tmp/out" || fail "falta «$1»"; }
 
-blood build venule.probe.main -o "$tmp/probe" >"$tmp/out" 2>&1 || fail "no compila"
-blood build --release venule.main -o "$tmp/venule" >"$tmp/out" 2>&1 || fail "no compila"
+blood build gaviero.probe.main -o "$tmp/probe" >"$tmp/out" 2>&1 || fail "no compila"
+blood build --release gaviero.main -o "$tmp/gaviero" >"$tmp/out" 2>&1 || fail "no compila"
 
 mkdir "$tmp/bin" "$tmp/home"
 # Las variables K3S_* de quien lo ejecuta (K3S_URL, K3S_TOKEN...) podrían unir este k3s a un
@@ -121,7 +121,7 @@ spec:
 YAML
     kubectl create job -n varios migracion --image=migracion:1
     kubectl create cronjob -n varios copia --image=copia:1 --schedule='0 3 * * *'
-    # Lo que deja Helm: una versión, con su contenido, que Venule no puede pedir. Y un Secret cualquiera.
+    # Lo que deja Helm: una versión, con su contenido, que Gaviero no puede pedir. Y un Secret cualquiera.
     kubectl create secret generic -n tienda sh.helm.release.v1.pagos.v2 --type=helm.sh/release.v1 --from-literal=release=NO-PEDIR
     kubectl label secret -n tienda sh.helm.release.v1.pagos.v2 owner=helm name=pagos version=2 status=deployed modifiedAt=1767225600
     kubectl create secret generic -n tienda clave --from-literal=clave=NO-PEDIR
@@ -141,21 +141,21 @@ YAML
     for i in $(seq 510); do
         printf -- '---\n{apiVersion: apps/v1, kind: Deployment, metadata: {name: masa-%d}, spec: {replicas: 0, selector: {matchLabels: {app: m}}, template: {metadata: {labels: {app: m}}, spec: {containers: [{name: a, image: a}]}}}}\n' "$i"
     done | kubectl create -n masa -f -
-    # Venule entra con dos usuarios propios: uno lo ve todo y otro no ve los Ingress.
+    # Gaviero entra con dos usuarios propios: uno lo ve todo y otro no ve los Ingress.
     kubectl create clusterrole limitado --verb=list --resource=deployments.apps,pods,services,events
     for user in "todo cluster-admin" "limitado limitado"; do
         read -r name role <<<"$user"
         kubectl create serviceaccount "$name"
         kubectl create clusterrolebinding "$name" --clusterrole="$role" --serviceaccount="default:$name"
         kubectl config set-credentials "$name" --token="$(kubectl create token "$name")"
-        kubectl config set-context "venule-$name" --cluster=default --user="$name"
+        kubectl config set-context "gaviero-$name" --cluster=default --user="$name"
     done
     # Y con un tercero, que solo ve el namespace tienda.
     kubectl create serviceaccount solo
     kubectl create rolebinding -n tienda solo --clusterrole=view --serviceaccount=default:solo
     token=$(kubectl create token solo)
     kubectl config set-credentials solo --token="$token"
-    kubectl config set-context venule-solo --cluster=default --user=solo --namespace=tienda
+    kubectl config set-context gaviero-solo --cluster=default --user=solo --namespace=tienda
 ) >"$tmp/out" 2>&1
 created=$?
 [ "$created" = 0 ] || fail "no se han podido crear los datos"
@@ -172,7 +172,7 @@ state() { for ns in tienda masa default; do kubectl get deployments,services,ing
 sleep 3
 before=$(state)
 
-kubectl config use-context "venule-todo" >/dev/null
+kubectl config use-context "gaviero-todo" >/dev/null
 "$tmp/probe" >"$tmp/out" 2>&1 || fail "la conexión falla"
 expect '^deploys 515$'
 expect '^lista StatefulSets 1 redis$'
@@ -195,12 +195,12 @@ expect '^angio catalogo.example cortado Deployment/catalogo$'
 expect '^mapa catalogo.example tienda.example catalogo catalogo catalogo catalogo-[^ ]* catalogo-[^ ]*$'
 grep -q '^aviso' "$tmp/out" && fail "avisa sin motivo"
 
-kubectl config use-context "venule-limitado" >/dev/null
+kubectl config use-context "gaviero-limitado" >/dev/null
 "$tmp/probe" >"$tmp/out" 2>&1 || fail "sin permiso para Ingress no hay mapa"
 expect '^aviso No tienes permiso para ver Ingress.$'
 expect '^mapa pagos-api pagos-api pagos-api-'
 
-kubectl config use-context "venule-solo" >/dev/null
+kubectl config use-context "gaviero-solo" >/dev/null
 "$tmp/probe" >"$tmp/out" 2>&1 || fail "con permiso en un solo namespace no hay lista"
 expect '^solo tienda$'
 expect '^deploys 3$'
@@ -209,7 +209,7 @@ expect '^lista Helm No tienes permiso para ver los Secrets'
 expect '^mapa pagos.example tienda.example pagos-api pagos-api'
 
 # La ventana: abre el mapa de pagos-api, el tercero de la lista, y luego muere de golpe.
-kubectl config use-context "venule-todo" >/dev/null
+kubectl config use-context "gaviero-todo" >/dev/null
 if [ -z "${DISPLAY:-}" ]; then
     exec 3<>"$tmp/display"
     Xvfb -displayfd 3 -screen 0 1280x800x24 >/dev/null 2>&1 &
@@ -218,10 +218,10 @@ if [ -z "${DISPLAY:-}" ]; then
     DISPLAY=":$(head -1 "$tmp/display")"
     export DISPLAY
 fi
-"$tmp/venule" >"$tmp/out" 2>&1 &
+"$tmp/gaviero" >"$tmp/out" 2>&1 &
 app=$!
 pids+=("$app")
-window() { win=$(xdotool search --onlyvisible --pid "$app" --name '^Venule$' 2>/dev/null | head -1); [ -n "$win" ]; }
+window() { win=$(xdotool search --onlyvisible --pid "$app" --name '^Gaviero$' 2>/dev/null | head -1); [ -n "$win" ]; }
 within 5 window || fail "la ventana no sale"
 sleep 2
 # El buscador lleva a la lista: la ventana se abre en Latido.
@@ -240,9 +240,9 @@ kill -9 "$app"
 wait "$app" 2>/dev/null
 within 2 no_proxy || fail "queda un proxy vivo después de kill -9"
 
-# Nada ha cambiado, y Venule solo ha pedido listas; de los Secrets, solo los de Helm.
+# Nada ha cambiado, y Gaviero solo ha pedido listas; de los Secrets, solo los de Helm.
 [ "$(state)" = "$before" ] || fail "algo ha cambiado en el clúster"
-python3 - "$tmp/audit" >"$tmp/out" 2>&1 <<'PY' || fail "Venule ha pedido algo que no debe"
+python3 - "$tmp/audit" >"$tmp/out" 2>&1 <<'PY' || fail "Gaviero ha pedido algo que no debe"
 import collections, json, sys
 seen = collections.Counter()
 with open(sys.argv[1], encoding="utf-8") as log:

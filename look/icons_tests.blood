@@ -1,5 +1,5 @@
 /// Tests de los iconos: leer los trazos de SVG y pintarlos, sin ventana.
-namespace venule
+namespace gaviero
 
 /// Los puntos de un camino, como `x,y x,y` y con `z` si se cierra; cada tramo, en una línea.
 fn traced(path: str) -> str {

@@ -1,5 +1,5 @@
 /// Jobs y CronJobs, del JSON de la API al modelo.
-namespace venule
+namespace gaviero
 
 fn parse_jobs(json: str) -> Vec<JobRow> fails { ParseError } {
     let body: ApiList<ApiJob> = decode_list<ApiJob>(json)?

@@ -1,6 +1,6 @@
 /// Un pod entero, como lo enseña el detalle de su carga: contenedores, condiciones y eventos. Las listas de miles de pods
 /// no lo necesitan y usan solo `PodRow`.
-namespace venule
+namespace gaviero
 
 struct PodDetail {
     row: PodRow,
@@ -28,7 +28,7 @@ struct ContainerRow {
     image: str = "",
     ready: bool = false,
     restarts: u32 = 0,
-    /// Los que llevaba cuando su pod estuvo listo por última vez, o cuando Venule empezó a mirarlo: ver `Watched`.
+    /// Los que llevaba cuando su pod estuvo listo por última vez, o cuando Gaviero empezó a mirarlo: ver `Watched`.
     base: Option<u32> = .None,
     state: ContainerState = .Unknown,
     /// Cómo acabó la vez anterior.
@@ -142,7 +142,7 @@ fn PodDetail.crash(p: PodDetail) -> Option<Ending> {
 }
 
 /// Las veces que se ha reiniciado un contenedor desde que su pod estuvo listo, al menos: el clúster solo da el total, así
-/// que cuentan todas si nunca lo ha estado y, si no, las que ha visto Venule.
+/// que cuentan todas si nunca lo ha estado y, si no, las que ha visto Gaviero.
 fn PodDetail.restarts_unready(p: PodDetail, c: ContainerRow) -> u32 {
     if p.never_ready() { return c.restarts }
     let .Some(base) = c.base else { return std.num.min(c.restarts, 1) }

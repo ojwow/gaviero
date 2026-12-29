@@ -1,5 +1,5 @@
 /// Lo que se lee en los logs, en español y en inglés. Es como `text.blood`, aparte porque es mucho y solo sale ahí.
-namespace venule
+namespace gaviero
 
 @derive(Copy, Eq, std.arena.Ordinal)
 enum LogText {
@@ -131,7 +131,7 @@ fn size_text(lang: Lang, bytes: u64) -> str {
     "${tenths / 10}${if lang == .Es { "," } else { "." }}${tenths % 10} MB"
 }
 
-/// Lo que dice Venule en mitad de un log.
+/// Lo que dice Gaviero en mitad de un log.
 fn note_line(lang: Lang, note: LogNote, who: str) -> str {
     match note {
         .Ended(why, code) => fill(say(lang, .NoteEnded), [who.clone(), fill(say(lang, .NoteEndedCode), [clean(why), "$code"])]),

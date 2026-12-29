@@ -1,5 +1,5 @@
 /// Tests del trazo: solo cuentas.
-namespace venule
+namespace gaviero
 
 fn up(ready: u32, desired: u32) -> Option<Seen> { .Some(Seen.Replicas { ready, desired, health: .Healthy }) }
 

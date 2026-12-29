@@ -1,5 +1,5 @@
 /// La lista abierta: cuándo se ordenan sus filas y qué pasa al tocarlas. Se guarda en `State.table`.
-namespace venule
+namespace gaviero
 
 /// Deja abierta una pantalla con la lista que le toca, tal como la dejó el usuario. `from` es la pantalla a
 /// la que se vuelve, si no es la lista de su sección.

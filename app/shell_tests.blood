@@ -1,5 +1,5 @@
 /// Tests de lo que rodea a las pantallas: menú, cabecera, avisos, buscador y ventana estrecha.
-namespace venule
+namespace gaviero
 
 fn found_id(i: u64) -> ui.Id { finder_id().child("results").child("found-$i") }
 
@@ -14,7 +14,7 @@ fn arrives(mut s: State, kind: Kind, move items: Vec<Workload>) {
 /// Un clúster con cargas de los tres tipos, abierto en Latido.
 fn cluster() -> State {
     let s = State.new()
-    s.cluster = "venule-demo"
+    s.cluster = "gaviero-demo"
     arrives(mut s, .Deployment, sample_list())
     arrives(mut s, .StatefulSet, [sample(.StatefulSet, "datos", "redis", .Broken), sample(.StatefulSet, "datos", "postgres", .Healthy)])
     arrives(mut s, .DaemonSet, [sample(.DaemonSet, "interno", "registro", .Rolling)])
@@ -38,7 +38,7 @@ fn Screen.has(x: Screen, id: ui.Id) -> bool { x.w.rect_of(id) is .Some(_) }
 /// Lo que hay escrito dentro de una entrada del menú: el contador, si lo hay.
 fn Screen.count_of(x: Screen, title: Text) -> bool { x.has(nav_id(false, title).child("count")) }
 
-test "venule opens on latido and a click changes the section" {
+test "gaviero opens on latido and a click changes the section" {
     let x = screen(cluster(), 1440.0, 900.0)
     assert x.log.s.route == .Latido
     assert x.texts().contains("redis\ndatos")
@@ -224,7 +224,7 @@ test "a lost connection or session is said on every screen, with the age of the 
     }
 }
 
-test "venule without kubectl says so on every screen" {
+test "gaviero without kubectl says so on every screen" {
     for route in every_route() {
         let text = screen(on_route(State.failed(.NoKubectl), route), 1440.0, 900.0).texts()
         assert std.text.count(text, message(.Es, .NoKubectl)) == 1

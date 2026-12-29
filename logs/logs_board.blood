@@ -1,6 +1,6 @@
 /// De qué contenedores se leen logs y cómo va cada uno. Decide qué se abre, qué se vuelve a pedir y qué ha
 /// acabado, sin pedir nada: eso lo hace `stream_logs.blood`.
-namespace venule
+namespace gaviero
 
 /// Los pods de los que se lee a la vez.
 const LOG_PODS: u64 = 20
@@ -369,7 +369,7 @@ fn LogDesk.closed(mut d: LogDesk, request: u64, who: u64, move state: SourceStat
     d.hurry = true
 }
 
-/// Pone en el log lo que dice Venule de cada contenedor, detrás de su última línea.
+/// Pone en el log lo que dice Gaviero de cada contenedor, detrás de su última línea.
 fn LogDesk.tell(mut d: LogDesk, notes: Vec<(u64, LogNote)>) {
     for n in notes {
         if n.1 == .PodGone && d.ask is .Some(a) && std.mem.take(mut d.board.sources[n.0].left) is .Some(l) { d.heard(a.request, n.0, [l]) }

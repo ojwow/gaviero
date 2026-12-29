@@ -1,5 +1,5 @@
 /// Tests de en qué se diferencian dos plantillas.
-namespace venule
+namespace gaviero
 
 fn value_said(v: Option<FieldValue>) -> str {
     let .Some(x) = v else { return "·" }

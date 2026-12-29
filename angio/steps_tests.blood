@@ -1,5 +1,5 @@
 /// Tests del recorrido de una dirección y de dónde se corta.
-namespace venule
+namespace gaviero
 
 /// `tienda.com/pagos` lleva a `pagos:80` por un Ingress que alguien atiende.
 fn checkout() -> InletHit {

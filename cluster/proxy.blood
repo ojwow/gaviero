@@ -1,6 +1,6 @@
-/// El `kubectl proxy` de Venule: un hijo que escucha en un socket Unix privado y solo deja leer las
-/// listas de Venule. Lo que se pide por él está en `kube.blood`.
-namespace venule
+/// El `kubectl proxy` de Gaviero: un hijo que escucha en un socket Unix privado y solo deja leer las
+/// listas de Gaviero. Lo que se pide por él está en `kube.blood`.
+namespace gaviero
 
 /// Lecturas seguidas de una tubería como mucho.
 const MAX_READS: u64 = 64
@@ -24,7 +24,7 @@ linear struct Proxy {
 /// El socket Unix en el que escucha, para `UnixClient`.
 fn Proxy.base(p: Proxy) -> str { socket_path(p.dir) }
 
-/// Las rutas que el proxy deja pasar: las listas que pide Venule, los logs y nada más. Así ni otro
+/// Las rutas que el proxy deja pasar: las listas que pide Gaviero, los logs y nada más. Así ni otro
 /// programa del mismo usuario puede leer por aquí, por ejemplo, los Secrets. Lo de Helm se pregunta por otro
 /// lado, en `helm.blood`, porque este filtro solo ve la ruta y no puede distinguir una lista sin contenido.
 /// kubectl separa las expresiones por comas, así que ninguna puede llevar una.
@@ -47,7 +47,7 @@ fn accepted_paths() -> str {
     std.text.join(paths, ",")
 }
 
-/// Lo que no pasa aunque esté en `accepted_paths`: de los grupos con punto que no son de un CRD, lo que Venule no
+/// Lo que no pasa aunque esté en `accepted_paths`: de los grupos con punto que no son de un CRD, lo que Gaviero no
 /// usa, y nada que se llame `secrets`.
 fn rejected_paths() -> str {
     let paths: Vec<str> = [
@@ -60,7 +60,7 @@ fn rejected_paths() -> str {
     std.text.join(paths, ",")
 }
 
-/// Los argumentos de `setpriv`, que mata al proxy si Venule muere de golpe.
+/// Los argumentos de `setpriv`, que mata al proxy si Gaviero muere de golpe.
 fn proxy_args(context: str, socket: str) -> Vec<str> {
     [
         "--pdeathsig",

@@ -1,6 +1,6 @@
 /// El camino hasta el proxy: un socket Unix en una carpeta que solo puede abrir este usuario,
 /// y el `http.Client` que habla por él.
-namespace venule
+namespace gaviero
 
 /// Permiso 0700.
 const PRIVATE_MODE: u32 = 448
@@ -13,7 +13,7 @@ fn random_name() -> str needs { std.sys.Random } fails { std.os.Errno } {
 }
 
 /// Una carpeta nueva y privada para el socket: en `XDG_RUNTIME_DIR` o, si ahí no se puede o la
-/// ruta del socket no cabría, en la temporal. De paso borra las de Venules que murieron de golpe.
+/// ruta del socket no cabría, en la temporal. De paso borra las de Gavieros que murieron de golpe.
 fn make_private_dir() -> str
     needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Unix, std.sys.Net } fails { KubeError }
 {
@@ -29,7 +29,7 @@ fn make_private_dir() -> str
     fail .NoPrivateDir
 }
 
-/// Una carpeta es de una Venule muerta si su socket sigue ahí y nadie escucha en él. En las de
+/// Una carpeta es de un Gaviero muerto si su socket sigue ahí y nadie escucha en él. En las de
 /// otros usuarios no se puede ni probar, así que no se tocan.
 fn remove_dead_dirs(place: str) needs { std.sys.Fs, std.sys.Unix, std.sys.Net } {
     let entries = try { std.sys.Fs.list(place)? } catch { std.sys.IoError { .. } => return }
@@ -98,7 +98,7 @@ layer UnixClient(path: str): http.Client needs { std.sys.Net, std.sys.Poll, std.
         let .Some((id, _)) = http.BodyHandle.unpack(cap, move handle) else { fail wrong_handle() }
         std.sync.Shared.with_mutex(store) { mut s => s.all.retain { b => b.id != id } }
     }
-    /// Venule no pide por lotes.
+    /// Gaviero no pide por lotes.
     fn execute_all(
         reqs: [http.ClientRequest],
         max_in_flight: u64,

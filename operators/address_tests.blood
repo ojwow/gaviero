@@ -1,5 +1,5 @@
 /// Tests de las direcciones que vienen del clúster: qué se abre, cómo se enseña y qué no se abre nunca.
-namespace venule
+namespace gaviero
 
 /// La dirección tal como se abriría, o por qué no se abre.
 fn visited(raw: str) -> str {
@@ -89,7 +89,7 @@ test "letters that a shell would understand reach the browser as text" {
 
 test "the browser is started with the address as its only argument, never through a shell" {
     provide { std.sys.Host } {
-        let dir = "${std.sys.temp_dir()}/venule-abrir-${std.sys.Process.pid()}"
+        let dir = "${std.sys.temp_dir()}/gaviero-abrir-${std.sys.Process.pid()}"
         std.sys.Fs.create_dir_mode(dir, PRIVATE_MODE)?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let hostile = "https://example.com/$$(touch$${IFS}$dir/pwned);touch$dir/pwned&x=1;touch"

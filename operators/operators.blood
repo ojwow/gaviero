@@ -1,6 +1,6 @@
 /// Los operadores: qué se sabe de cada uno, qué se tiene abierto y cómo cambia. De dónde sale está en
 /// `fetch_operators.blood` y en `parse_operators.blood`; cómo se ve, en `view_operators.blood`.
-namespace venule
+namespace gaviero
 
 /// Con qué está instalado, que es quien dice lo que se sabe de él.
 @derive(Copy, Eq)

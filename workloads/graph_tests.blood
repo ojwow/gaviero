@@ -1,5 +1,5 @@
 /// Tests de las relaciones y de la colocación del mapa.
-namespace venule
+namespace gaviero
 
 fn labels(pairs: [(str, str)]) -> Vec<Label> {
     let out: Vec<Label> = Vec.new()

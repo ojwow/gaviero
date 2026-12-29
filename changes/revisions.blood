@@ -1,7 +1,7 @@
 /// Las versiones de una carga, del JSON de la API al modelo: cuáles guarda el clúster, cuál es la que se pide y qué
 /// cambió en cada una. Las de un Deployment son sus ReplicaSets, y las de un StatefulSet o un DaemonSet, sus
 /// ControllerRevisions. Funciones puras.
-namespace venule
+namespace gaviero
 
 struct Version {
     /// El nombre del ReplicaSet o del ControllerRevision. No cambia, y el número sí: al volver a una versión, Kubernetes

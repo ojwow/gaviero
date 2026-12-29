@@ -1,5 +1,5 @@
 /// Tests del detalle de una carga: su título, sus pestañas, sus avisos y cómo se llega a él y se vuelve.
-namespace venule
+namespace gaviero
 
 fn detail_of(kind: Kind, ns: str, name: str) -> Route { Route.Detail { kind, r#namespace: ns.clone(), name: name.clone(), tab: .Map } }
 

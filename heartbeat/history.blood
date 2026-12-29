@@ -4,7 +4,7 @@
 /// Todo son apuntes (`Entry`), y lo mismo sirve para el archivo, para la ventana y para leerlo otra vez.
 /// Hay dos cosas aparte: qué ratos se ha estado leyendo cada lista (`Cover`) y qué se vio (`Mark`), que
 /// solo se apunta cuando cambia. Un rato sin leer es un hueco, digan lo que digan los apuntes de antes.
-namespace venule
+namespace gaviero
 
 /// Lo que se guarda.
 const KEPT_SECS: i64 = 7 * 86_400
@@ -106,7 +106,7 @@ fn History.apply(mut h: History, move e: Entry) {
         .Read { track, since, at } => add_cover(mut h.covers[track], since, at),
         .Start { track, at } => {
             cut_covers(mut h.covers[track], at)
-            // Cerrar Venule y abrirla enseguida no es un hueco.
+            // Cerrar Gaviero y abrirla enseguida no es un hueco.
             let i = h.covers[track].len()
             if i > 0 && at - h.covers[track][i - 1].to <= max_silence(TRACKED[track]) { h.covers[track][i - 1].to = at }
             h.marks[track].for_each_mut { _key, mut list =>
@@ -342,7 +342,7 @@ fn missing(s: Seen) -> u32 {
 //
 // Ninguna línea cortada se lee como otra que valga.
 
-/// La primera línea. El número cambia si una Venule vieja no pudiera entender lo que sigue.
+/// La primera línea. El número cambia si un Gaviero viejo no pudiera entender lo que sigue.
 const HISTORY_HEAD: str = "$APP_ID-latido 1"
 
 fn Entry.write(e: Entry, mut out: std.bytes.Bytes) {
@@ -489,7 +489,7 @@ fn health_in(text: [u8]) -> Option<Health> {
 /// Lo que había en un archivo.
 struct Reading {
     history: History = History {},
-    /// Empieza como los de esta Venule.
+    /// Empieza como los de este Gaviero.
     known: bool = false,
     /// Líneas que se han entendido.
     lines: u64 = 0,
@@ -542,7 +542,7 @@ fn History.write(h: History) -> std.bytes.Bytes {
     out
 }
 
-/// Lo que hay que añadir al archivo que escribía otra Venule, `file`, con lo que ha apuntado esta en `text`. De cada lista se
+/// Lo que hay que añadir al archivo que escribía otro Gaviero, `file`, con lo que ha apuntado este en `text`. De cada lista se
 /// sigue desde la primera lectura de aquí posterior a la última suya, y ahí se dice otra vez cómo estaba todo: lo que ella
 /// midió no se toca, y lo último que vio no pasa de esa lectura. Si aún no hay ninguna, no se añade nada (ver
 /// `Recorder.restate`).

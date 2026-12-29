@@ -1,5 +1,5 @@
 /// Tests de lo que se le pregunta a `kubectl` por lo instalado con Helm, con programas de mentira en su lugar.
-namespace venule
+namespace gaviero
 
 test "kubectl is asked one fixed thing, tied to the cluster and without the preferences of the user" {
     assert std.text.join(kubectl_for("mi cluster; rm -rf /").words, "\n") == "setpriv\n--pdeathsig\nTERM\nenv\nKUBERC=off\nKUBECTL_KUBERC=false\nkubectl\n--context=mi cluster; rm -rf /"
@@ -91,7 +91,7 @@ test "an answer without end is cut, and one that floods both pipes does not get 
 
 test "leaving the screen kills kubectl at once, with whatever it had started" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        let mark = "${std.sys.temp_dir()}/venule-helm-${std.sys.Process.pid()}"
+        let mark = "${std.sys.temp_dir()}/gaviero-helm-${std.sys.Process.pid()}"
         let wanted = only_releases()
         let took: u64 = 0
         scope {

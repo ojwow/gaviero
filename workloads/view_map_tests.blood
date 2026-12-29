@@ -1,5 +1,5 @@
 /// Tests del mapa de una carga y de cómo se recorre, con la escena de `view_table_tests.blood`.
-namespace venule
+namespace gaviero
 
 /// Con este ancho caben los textos de las cajas también con las letras de los tests, que son más anchas que las de verdad.
 const WIDEST: f32 = 1800.0

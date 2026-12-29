@@ -1,10 +1,10 @@
 /// El nombre de la aplicación y todo lo que se lee en ella, en español y en inglés.
 /// Los términos de Kubernetes no se traducen.
-namespace venule
+namespace gaviero
 
 /// El nombre que se ve y el de los archivos. No se escriben en ningún otro sitio del código.
-const APP_NAME: str = "Venule"
-const APP_ID: str = "venule"
+const APP_NAME: str = "Gaviero"
+const APP_ID: str = "gaviero"
 
 @derive(Copy, Eq)
 enum Lang { Es, En }

@@ -1,5 +1,5 @@
 /// Tests de cómo se piden los pods: solo con su pantalla abierta, por páginas y sin que la lista encoja.
-namespace venule
+namespace gaviero
 
 const ALL_PODS_URL: str = "http://localhost/api/v1/pods?limit=500"
 const HOME_PODS_URL: str = "http://localhost/api/v1/namespaces/tienda/pods?limit=500"

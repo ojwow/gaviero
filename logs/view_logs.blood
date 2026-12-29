@@ -1,6 +1,6 @@
 /// Los logs en pantalla: los avisos, el recuadro con las líneas y el pie. El recuadro es un solo control que pinta
 /// los renglones que caben, así que da igual cuántas líneas haya. La barra está en `view_logs_bar.blood`.
-namespace venule
+namespace gaviero
 
 const LOG_PT: f32 = 14.0
 /// El margen del recuadro, con su raya. En el de la izquierda va la señal de desplegar.

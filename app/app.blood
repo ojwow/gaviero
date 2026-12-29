@@ -1,5 +1,5 @@
 /// Estado de la ventana y cómo cambia. Nada de esto espera ni usa servicios.
-namespace venule
+namespace gaviero
 
 /// Con qué se ha pulsado algo. Con el ratón el foco no se mueve, para no dejar un marco donde nadie
 /// lo ha llevado.

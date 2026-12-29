@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measures the memory and CPU of a desktop app that is already open, with every process it started.
 
-    tools/compare.py venule
+    tools/compare.py gaviero
     tools/compare.py headlamp
 
 Memory is PSS: what processes share is counted once. CPU is the percentage of one core over 30 seconds.

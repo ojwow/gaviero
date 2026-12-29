@@ -1,5 +1,5 @@
 /// Tests de los nodos, su uso y las cantidades de Kubernetes.
-namespace venule
+namespace gaviero
 
 const NODES_JSON: str = r#"{"items":[
     {"metadata":{"name":"nodo-1","labels":{"kubernetes.io/os":"linux","node-role.kubernetes.io/control-plane":"","node-role.kubernetes.io/etcd":"true"}},

@@ -1,6 +1,6 @@
 /// Los logs, de los bytes que manda el clúster a líneas que se pueden enseñar. Lo que hay en ellos lo ha
 /// escrito otro: sale sin secuencias de control, con un largo máximo y sin que nada se ejecute.
-namespace venule
+namespace gaviero
 
 /// Lo que se guarda como mucho de una línea.
 const LOG_LINE_MAX: u64 = 16 * 1024
@@ -22,7 +22,7 @@ struct Hue {
     ink: u8,
 }
 
-/// Lo que dice Venule, y no el contenedor, en mitad de un log.
+/// Lo que dice Gaviero, y no el contenedor, en mitad de un log.
 @derive(Eq)
 enum LogNote {
     /// El contenedor ha acabado: por qué y con qué código.

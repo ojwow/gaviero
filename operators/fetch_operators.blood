@@ -1,6 +1,6 @@
 /// Lo que se le pide al clúster para las pantallas de operadores, y las tareas que lo piden mientras una de ellas
 /// está abierta.
-namespace venule
+namespace gaviero
 
 /// Pide solo el nombre, las fechas y las marcas de cada elemento, nunca su contenido. No lleva otra opción
 /// detrás: un servidor que no sepa hacerlo tiene que decir que no.

@@ -3,7 +3,7 @@
 /// Se piden con `v1` y no con `events.k8s.io/v1`: son los mismos objetos, y los dos traen las veces, la serie y
 /// las horas de los de antes y de los nuevos. Pero `v1` tiene los campos de antes con su nombre, es la que ya se
 /// pide para los eventos de un pod y es la que da `kubectl get events`.
-namespace venule
+namespace gaviero
 
 /// Letras que se guardan del mensaje de un evento. Kubernetes no deja pasar de 1.024 en los nuevos.
 const MAX_EVENT_TEXT: u32 = 4000

@@ -1,6 +1,6 @@
 /// La pestaña Diferencial de la carga abierta: qué dos pods se comparan, qué se pide y qué cambia cada mensaje. Se dibuja en
 /// `view_differential.blood`.
-namespace venule
+namespace gaviero
 
 /// Los dos lados: el que está bien y el que no.
 @derive(Copy, Eq)

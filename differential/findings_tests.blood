@@ -1,5 +1,5 @@
 /// Tests de la comparación de dos pods y de lo que se concluye de ella, con los mensajes tal como los escribe Kubernetes.
-namespace venule
+namespace gaviero
 
 /// Un pod de la API. `spec` y `status` se añaden a lo de siempre.
 fn side(name: str, hash: str, spec: str, status: str) -> Side {

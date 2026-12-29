@@ -1,6 +1,6 @@
 /// Las tareas que traen los logs y la que los guarda. Cada contenedor va por su conexión, que se queda abierta
 /// mientras se mira; al cambiar de carga o salir se cortan todas. Con la ventana hablan por `LogDesk`.
-namespace venule
+namespace gaviero
 
 /// Cada cuánto se mira si la ventana quiere otra cosa.
 const LOG_POLL_MS: i64 = 40

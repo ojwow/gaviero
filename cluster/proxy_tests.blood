@@ -1,8 +1,8 @@
 /// Tests del proxy, con programas de mentira en vez de kubectl.
-namespace venule
+namespace gaviero
 
 test "the proxy is a private socket and read-only" {
-    let args = proxy_args("mi cluster; rm -rf /", "/run/user/1000/venule-x/proxy.sock")
+    let args = proxy_args("mi cluster; rm -rf /", "/run/user/1000/gaviero-x/proxy.sock")
     let accepted: Vec<str> = [
         r#"^/apis/apps/v1/(namespaces/[a-z0-9-]+/)?(deployments|statefulsets|daemonsets|replicasets|controllerrevisions)$"#,
         r#"^/apis/batch/v1/(namespaces/[a-z0-9-]+/)?(jobs|cronjobs)$"#,
@@ -30,7 +30,7 @@ test "the proxy is a private socket and read-only" {
         "KUBECTL_KUBERC=false",
         "kubectl",
         "proxy",
-        "--unix-socket=/run/user/1000/venule-x/proxy.sock",
+        "--unix-socket=/run/user/1000/gaviero-x/proxy.sock",
         "--append-server-path",
         "--accept-paths=${std.text.join(accepted, ",")}",
         "--reject-paths=${std.text.join(rejected, ",")}",

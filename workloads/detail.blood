@@ -1,6 +1,6 @@
 /// El detalle de la carga abierta: qué se sabe de ella, qué se pide y qué cambia cada mensaje. Cómo se dibuja está en
 /// `view_detail.blood`.
-namespace venule
+namespace gaviero
 
 struct Detail {
     /// Con los últimos números que se conocen.

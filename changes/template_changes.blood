@@ -4,7 +4,7 @@
 /// Cada plantilla se deshace en datos sueltos con su sitio (`resources.limits.memory`). Los elementos de una lista se
 /// reconocen por la clave que usa Kubernetes para juntarlas (el nombre de una variable, la ruta de un volumen) y no por su
 /// puesto. Si el orden cuenta (`args`, los contenedores de arranque), que cambie también es un cambio.
-namespace venule
+namespace gaviero
 
 /// Un cambio. Sin `before` es nuevo, y sin `after` se ha quitado.
 struct Change {

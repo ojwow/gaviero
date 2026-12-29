@@ -1,5 +1,5 @@
 /// Tests de los textos: que estén en los dos idiomas y que digan lo mismo.
-namespace venule
+namespace gaviero
 
 /// Todas las claves. `Text.Last` va siempre la última y cierra la cuenta.
 fn every_text() -> Vec<Text> {

@@ -1,5 +1,5 @@
 /// Tests de la pestaña Latido de una carga y de su lista de baches.
-namespace venule
+namespace gaviero
 
 const KEY: str = "D tienda pagos-api"
 
@@ -51,7 +51,7 @@ test "a stretch without data is told as such, and a dip next to it may have been
     assert spells_text(h, 21_600) == "4000>3900 1/3* 6000>4000 - 6100>6000 1/3*"
     // Lo de antes de empezar a grabar no es un hueco de esta carga.
     assert spells_text(history_with([(9000, 0)], [(500, 3)]), 21_600) == ""
-    // Venule ha dejado de leer hace rato.
+    // Gaviero ha dejado de leer hace rato.
     assert spells_text(history_with([(9000, 1000)], [(9000, 3)]), 21_600) == "1000>0 -+"
 }
 

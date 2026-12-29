@@ -1,9 +1,9 @@
 /// El archivo del historial de Latido y quien lo escribe. La ventana nunca espera al disco: los apuntes le
 /// llegan a ella por un lado y al archivo por otro.
 ///
-/// Hay un archivo por clúster y solo lo escribe una Venule, la que tiene cogido el cerrojo de al lado. Las
-/// demás lo leen al abrir, trabajan de memoria y, cuando la primera se cierra, una sigue escribiendo.
-namespace venule
+/// Hay un archivo por clúster y solo lo escribe un Gaviero, el que tiene cogido el cerrojo de al lado. Los
+/// demás lo leen al abrir, trabajan de memoria y, cuando el primero se cierra, uno sigue escribiendo.
+namespace gaviero
 
 /// Permiso 0600.
 const PRIVATE_FILE: u32 = 384
@@ -16,10 +16,10 @@ const WRITE_MS: i64 = 500
 struct Pace {
     /// Cada cuánto se escribe que se sigue leyendo.
     beat_ms: u64 = 60_000,
-    /// Cada cuánto se mira si la otra Venule se ha cerrado, y si ya se puede escribir.
+    /// Cada cuánto se mira si el otro Gaviero se ha cerrado, y si ya se puede escribir.
     turn_ms: i64 = 5_000,
     broken_ms: i64 = 60_000,
-    /// Con Venule siempre abierta, cada cuánto se mira si al archivo le sobra algo.
+    /// Con Gaviero siempre abierto, cada cuánto se mira si al archivo le sobra algo.
     tidy_ms: u64 = 86_400_000,
     /// Los bytes que se guardan en memoria mientras no se puede escribir.
     backlog: u64 = 4_194_304,
@@ -73,7 +73,7 @@ struct Loaded {
     untidy: bool = false,
     /// No es de esta versión.
     foreign: bool = false,
-    /// Casi todo es de hace más de siete días. O Venule llevaba mucho cerrada, o el reloj va adelantado.
+    /// Casi todo es de hace más de siete días. O Gaviero llevaba mucho cerrado, o el reloj va adelantado.
     fading: bool = false,
 }
 
@@ -157,7 +157,7 @@ struct Draft {
     reads: Vec<Option<Cover>> = [.None, .None, .None, .None, .None, .None],
     /// Se entiende sin lo que ya hubiera escrito: dice cómo estaba todo. Lo primero que se apunta al abrir lo dice.
     whole: bool = true,
-    /// Cada lectura en su línea, sin juntar: mientras escribe otra Venule hace falta saber cuándo fue cada una.
+    /// Cada lectura en su línea, sin juntar: mientras escribe otro Gaviero hace falta saber cuándo fue cada una.
     exact: bool = false,
 }
 
@@ -247,9 +247,9 @@ fn write_history(dir: str, path: str, pace: Pace, scribe: std.sync.Mutex<Scribe>
         } catch { std.sys.IoError { kind, .. } => kind }
         if closing { return }
         if why == .NotFound { draft.add_known(dir, scribe) }
-        // Escribe otra Venule.
+        // Escribe otro Gaviero.
         if why == .WouldBlock { draft.exact = true }
-        // Si la escribe otra Venule o la han borrado, no se pierde nada.
+        // Si la escribe otro Gaviero o la han borrado, no se pierde nada.
         let waiting = why == .WouldBlock || why == .NotFound
         if !waiting && !desk.unsaved {
             desk.unsaved = true
@@ -340,7 +340,7 @@ fn rest(out: std.sync.Channel<Reply>) -> bool needs { std.tasks.Tasks } {
     true
 }
 
-/// La carpeta de Venule, 0700 si la crea ella.
+/// La carpeta de Gaviero, 0700 si la crea él.
 fn make_state_dir(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(std.path.parent(dir) ?? "/")?
     try { std.sys.Fs.create_dir_mode(dir, PRIVATE_MODE)? } catch {

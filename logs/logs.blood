@@ -1,6 +1,6 @@
 /// Los logs abiertos sin dibujarlos: las líneas que se guardan, cuáles se enseñan, por dónde va el usuario y
 /// qué cambia cada mensaje. Los trae `stream_logs.blood` y los pinta `view_logs.blood`.
-namespace venule
+namespace gaviero
 
 /// Lo que se guarda como mucho. Pasado cualquiera de los dos, se tira lo más viejo.
 const LOG_LINES_MAX: u64 = 50_000
@@ -226,7 +226,7 @@ struct SaveJob {
     text: str,
 }
 
-/// Lo último que ha dicho Venule de lo que ha hecho el usuario.
+/// Lo último que ha dicho Gaviero de lo que ha hecho el usuario.
 @derive(Eq)
 enum LogSaid {
     Copied(u64),
@@ -371,7 +371,7 @@ fn keep_between(mut numbers: Vec<u64>, from: u64, to: u64) {
     if gone > 0 { numbers.drop_front(gone) }
 }
 
-/// Lleva lo que se busca, en el texto o en el nombre de su pod. Lo que dice Venule no se busca.
+/// Lleva lo que se busca, en el texto o en el nombre de su pod. Lo que dice Gaviero no se busca.
 fn Logs.finds(l: Logs, x: LogLine) -> bool {
     if x.note.is_some() { return false }
     has_words(x.text, l.query) || has_words(l.label(x), l.query)

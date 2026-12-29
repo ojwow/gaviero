@@ -1,5 +1,5 @@
 /// Tests de cómo se lee un log: de bytes a líneas, colores, niveles, JSON y los contenedores de un pod.
-namespace venule
+namespace gaviero
 
 /// Las líneas que salen de unos trozos, como `texto` o `texto+LO QUE FALTA`.
 fn lines_from(chunks: Vec<str>) -> str {

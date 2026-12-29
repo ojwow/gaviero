@@ -1,6 +1,6 @@
 /// Por dónde se entra al clúster: los Ingress y los HTTPRoute con sus Gateway, del JSON de la API al modelo, y cuál de
 /// ellos atiende una dirección. Funciones puras.
-namespace venule
+namespace gaviero
 
 @derive(Copy, Eq)
 enum InletKind { Ingress, HttpRoute }

@@ -1,5 +1,5 @@
 /// Tests de las dos tareas, con un `http.Client` de mentira y tiempo real.
-namespace venule
+namespace gaviero
 
 const MS: u64 = 1_000_000
 const EVENTS_URL: str = "http://localhost/api/v1/namespaces/tienda/events?fieldSelector=involvedObject.kind%3DPod%2CinvolvedObject.name%3D"

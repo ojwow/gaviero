@@ -1,5 +1,5 @@
 /// Tests de los colores y de la letra, sin ventana.
-namespace venule
+namespace gaviero
 
 /// Contraste de WCAG entre dos colores opacos. Los de `ui` ya vienen en lineal.
 fn contrast(a: ui.Color, b: ui.Color) -> f32 {
@@ -47,8 +47,8 @@ test "both themes have the colours of the prototype" {
 fn strs(items: [str]) -> Vec<str> { [s.clone() for s in items] }
 
 test "fonts are looked for next to the program, then in the repo" {
-    assert font_dirs("/home/ana/.local/bin/venule") == strs(["/home/ana/.local/share/venule/fonts", "assets/fonts"])
-    assert font_dirs("venule") == strs(["assets/fonts"])
+    assert font_dirs("/home/ana/.local/bin/gaviero") == strs(["/home/ana/.local/share/gaviero/fonts", "assets/fonts"])
+    assert font_dirs("gaviero") == strs(["assets/fonts"])
     assert font_dirs("") == strs(["assets/fonts"])
 }
 
@@ -79,7 +79,7 @@ test "the portal's answer is read, and a strange one is not guessed" {
 
 test "the last theme of the system is remembered" {
     provide { std.sys.Host } {
-        let dir = "${std.sys.temp_dir()}/venule-tema-${std.sys.Process.pid()}"
+        let dir = "${std.sys.temp_dir()}/gaviero-tema-${std.sys.Process.pid()}"
         assert last_scheme("$dir/a/b") is .None
         remember_scheme("$dir/a/b", false)
         assert last_scheme("$dir/a/b") == .Some(false)
@@ -94,11 +94,11 @@ test "the last theme of the system is remembered" {
     }
 }
 
-test "venule keeps its things in the state folder of the user" {
-    assert state_dir_of("/x/estado", "/home/ana") == "/x/estado/venule"
-    assert state_dir_of("", "/home/ana") == "/home/ana/.local/state/venule"
+test "gaviero keeps its things in the state folder of the user" {
+    assert state_dir_of("/x/estado", "/home/ana") == "/x/estado/gaviero"
+    assert state_dir_of("", "/home/ana") == "/home/ana/.local/state/gaviero"
     // Una ruta relativa no vale.
-    assert state_dir_of("estado", "/home/ana") == "/home/ana/.local/state/venule"
+    assert state_dir_of("estado", "/home/ana") == "/home/ana/.local/state/gaviero"
     assert state_dir_of("", "") == ""
 }
 

@@ -1,5 +1,5 @@
 /// Lo que rodea a una carga y dónde va cada cosa en su mapa. Funciones puras, sin red ni ventana.
-namespace venule
+namespace gaviero
 
 @derive(Copy, Eq)
 enum NodeKind { Ingress, Service, Hpa, Workload, Pod, PodGroup, Missing }

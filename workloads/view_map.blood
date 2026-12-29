@@ -1,6 +1,6 @@
 /// El mapa de una carga: las cajas, las venas que las unen y cómo se recorre. Qué hay y dónde va lo dice `graph.blood`, y
 /// lo que cuenta cada caja al abrirla, `view_panel.blood`.
-namespace venule
+namespace gaviero
 
 /// Lo que ocupan el panel que va al lado y el hueco que lo separa del mapa.
 const PANEL_W: f32 = 320.0
