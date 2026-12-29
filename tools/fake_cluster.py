@@ -618,7 +618,7 @@ class UnixHandler(Handler):
 
 
 class UnixServer(Server):
-    address_family = socket.AF_UNIX
+    address_family = getattr(socket, "AF_UNIX", None)  # en Windows, Python no lo tiene
 
     def server_bind(self):
         before = os.umask(0o077)  # como kubectl

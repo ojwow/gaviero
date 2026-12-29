@@ -33,7 +33,7 @@ fn to_workload(kind: Kind, w: ApiWorkload, now: i64) -> Workload {
     let replica_failure = false
     let failure = ""
     // Solo los Deployments tienen estas condiciones.
-    for c in status.conditions ?? Vec.new() {
+    for c in status.conditions.clone() ?? Vec.new() {
         let name = c.kind ?? ""
         if name == "Progressing" {
             let reason = c.reason ?? ""
@@ -64,25 +64,25 @@ fn to_workload(kind: Kind, w: ApiWorkload, now: i64) -> Workload {
         // distingue el último que arranca de uno que se ha caído. El estado solo se escribe cuando
         // cambia: mientras se mueva siguen en ello, y si se para 2 minutos con pods de menos, no.
         rollout.changed_at = std.num.max(changed_at, last_write(meta, true))
-        if updated >= updates_wanted(spec.updateStrategy ?? ApiStrategy {}, desired) { rollout.updated = desired }
+        if updated >= updates_wanted(spec.updateStrategy.clone() ?? ApiStrategy {}, desired) { rollout.updated = desired }
     }
 
-    let template = spec.template ?? ApiTemplate {}
+    let template = spec.template.clone() ?? ApiTemplate {}
     let template_meta = template.metadata ?? ApiMeta {}
 
     Workload {
         kind,
-        r#namespace: meta.r#namespace ?? "",
-        name: meta.name ?? "",
+        r#namespace: meta.r#namespace.clone() ?? "",
+        name: meta.name.clone() ?? "",
         image: first_image(template.spec ?? ApiPodSpec {}),
         ready,
         desired,
         updated,
         changed_at,
         health: health(rollout, now),
-        selector: selector_of(spec.selector ?? ApiSelector {}),
+        selector: selector_of(spec.selector.clone() ?? ApiSelector {}),
         pod_labels: to_labels(template_meta.labels),
-        service: spec.serviceName ?? "",
+        service: spec.serviceName.clone() ?? "",
         failure,
     }
 }
@@ -110,9 +110,9 @@ fn to_hpa(h: ApiHpa) -> HpaRow {
     let meta = h.metadata ?? ApiMeta {}
     let spec = h.spec ?? ApiHpaSpec {}
     let status = h.status ?? ApiHpaStatus {}
-    let target = spec.scaleTargetRef ?? ApiOwner {}
+    let target = spec.scaleTargetRef.clone() ?? ApiOwner {}
     let failure = ""
-    for c in status.conditions ?? Vec.new() {
+    for c in status.conditions.clone() ?? Vec.new() {
         let name = c.kind ?? ""
         if (name != "AbleToScale" && name != "ScalingActive") || (c.status ?? "") != "False" { continue }
         // Se apaga solo si lo que escala está a 0 réplicas.
@@ -120,15 +120,15 @@ fn to_hpa(h: ApiHpa) -> HpaRow {
         failure = (c.message ?? (c.reason ?? name)).clone()
     }
     HpaRow {
-        r#namespace: meta.r#namespace ?? "",
-        name: meta.name ?? "",
+        r#namespace: meta.r#namespace.clone() ?? "",
+        name: meta.name.clone() ?? "",
         target_kind: target.kind ?? "",
         target: target.name ?? "",
         min: spec.minReplicas ?? 1,
         max: spec.maxReplicas ?? 0,
         current: status.currentReplicas ?? 0,
         desired: status.desiredReplicas ?? 0,
-        metrics: hpa_metrics(spec.metrics ?? Vec.new(), status.currentMetrics ?? Vec.new()),
+        metrics: hpa_metrics(spec.metrics.clone() ?? Vec.new(), status.currentMetrics.clone() ?? Vec.new()),
         health: if failure == "" { .Healthy } else { .Broken },
         failure,
     }
@@ -166,8 +166,9 @@ fn hpa_metrics(goals: Vec<ApiMetric>, current: Vec<ApiMetric>) -> Vec<HpaMetric>
 fn metric_key(m: ApiMetric) -> str {
     let source = metric_source(m)
     let object = source.describedObject ?? ApiOwner {}
-    let series = selector_of((source.metric ?? ApiMetricName {}).selector ?? ApiSelector {})
-    "${m.kind ?? ""} ${source_name(source)} ${source.container ?? ""} ${object.kind ?? ""}/${object.name ?? ""} $series"
+    let metric = source.metric ?? ApiMetricName {}
+    let series = selector_of(metric.selector.clone() ?? ApiSelector {})
+    "${m.kind ?? ""} ${source_name(source)} ${source.container ?? ""} ${object.kind.clone() ?? ""}/${object.name.clone() ?? ""} $series"
 }
 
 /// Lo que dice una medida, sea del tipo que sea.
@@ -178,7 +179,7 @@ fn metric_source(m: ApiMetric) -> ApiMetricSource {
 
 fn source_name(s: ApiMetricSource) -> str {
     let metric = s.metric ?? ApiMetricName {}
-    (s.name ?? (metric.name ?? "")).clone()
+    (s.name ?? (metric.name.clone() ?? "")).clone()
 }
 
 /// `kind` es cómo se mide: `Utilization`, `AverageValue` o `Value`.

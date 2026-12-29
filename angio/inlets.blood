@@ -238,12 +238,12 @@ fn parse_ingress_inlets(json: str) -> Vec<Inlet> fails { ParseError } {
 fn ingress_inlet(i: ApiIngress) -> Inlet {
     let meta = i.metadata ?? ApiMeta {}
     let spec = i.spec ?? ApiIngressSpec {}
-    let ns = meta.r#namespace ?? ""
-    let out = Inlet { kind: .Ingress, r#namespace: ns.clone(), name: meta.name ?? "", created_at: seconds(meta.creationTimestamp), class: spec.ingressClassName ?? "" }
-    let rules: Vec<ApiRule> = spec.rules ?? Vec.new()
+    let ns = meta.r#namespace.clone() ?? ""
+    let out = Inlet { kind: .Ingress, r#namespace: ns.clone(), name: meta.name.clone() ?? "", created_at: seconds(meta.creationTimestamp), class: spec.ingressClassName.clone() ?? "" }
+    let rules: Vec<ApiRule> = spec.rules.clone() ?? Vec.new()
     for n in 0..rules.len() {
         let http = rules[n].http ?? ApiHttpRule {}
-        let paths: Vec<ApiPath> = http.paths ?? Vec.new()
+        let paths: Vec<ApiPath> = http.paths.clone() ?? Vec.new()
         for m in 0..paths.len() {
             let p = paths[m]
             let rule = InletRule {
@@ -256,10 +256,10 @@ fn ingress_inlet(i: ApiIngress) -> Inlet {
             out.rules.push(rule)
         }
     }
-    if spec.defaultBackend is .Some(b) { out.rules.push(InletRule { place: "spec.defaultBackend", fallback: true, backends: ingress_backends(ns, b) }) }
-    for t in spec.tls ?? Vec.new() { out.secure.append_move(t.hosts.clone() ?? Vec.new()) }
+    if spec.defaultBackend.clone() is .Some(b) { out.rules.push(InletRule { place: "spec.defaultBackend", fallback: true, backends: ingress_backends(ns, b) }) }
+    for t in spec.tls.clone() ?? Vec.new() { out.secure.append_move(t.hosts.clone() ?? Vec.new()) }
     let status = i.status ?? ApiIngressStatus {}
-    let balancer = status.loadBalancer ?? ApiBalancer {}
+    let balancer = status.loadBalancer.clone() ?? ApiBalancer {}
     for a in balancer.ingress ?? Vec.new() { out.addresses.push(a.ip.clone() ?? a.hostname.clone() ?? "") }
     out
 }
@@ -281,10 +281,10 @@ fn parse_http_routes(json: str) -> Vec<Inlet> fails { ParseError } {
 fn route_inlet(r: ApiHttpRoute) -> Inlet {
     let meta = r.metadata ?? ApiMeta {}
     let spec = r.spec ?? ApiHttpRouteSpec {}
-    let ns = meta.r#namespace ?? ""
-    let out = Inlet { kind: .HttpRoute, r#namespace: ns.clone(), name: meta.name ?? "", created_at: seconds(meta.creationTimestamp) }
-    let hosts: Vec<str> = [std.text.lower(h) for h in spec.hostnames ?? Vec.new()]
-    let rules: Vec<ApiRouteRule> = spec.rules ?? Vec.new()
+    let ns = meta.r#namespace.clone() ?? ""
+    let out = Inlet { kind: .HttpRoute, r#namespace: ns.clone(), name: meta.name.clone() ?? "", created_at: seconds(meta.creationTimestamp) }
+    let hosts: Vec<str> = [std.text.lower(h) for h in spec.hostnames.clone() ?? Vec.new()]
+    let rules: Vec<ApiRouteRule> = spec.rules.clone() ?? Vec.new()
     for n in 0..rules.len() {
         let backends = [route_backend(ns, b) for b in rules[n].backendRefs ?? Vec.new()]
         let filters: Vec<ApiRouteFilter> = rules[n].filters ?? Vec.new()
@@ -296,8 +296,8 @@ fn route_inlet(r: ApiHttpRoute) -> Inlet {
             let path = matches[m].path ?? ApiRoutePath {}
             out.rules.push(InletRule {
                 hosts: hosts.clone(),
-                match_by: match path.kind ?? "" { "Exact" => .Exact, "RegularExpression" => .Regex, _ => .Prefix },
-                path: path.value ?? "/",
+                match_by: match path.kind.clone() ?? "" { "Exact" => .Exact, "RegularExpression" => .Regex, _ => .Prefix },
+                path: path.value.clone() ?? "/",
                 place: if rules[n].matches is .None { "spec.rules[$n]" } else { "spec.rules[$n].matches[$m]" },
                 demands: matches[m].method.is_some() || (matches[m].headers ?? Vec.new()).len() + (matches[m].queryParams ?? Vec.new()).len() > 0,
                 redirects,
@@ -306,13 +306,13 @@ fn route_inlet(r: ApiHttpRoute) -> Inlet {
         }
     }
     let status = r.status ?? ApiHttpRouteStatus {}
-    for p in spec.parentRefs ?? Vec.new() {
+    for p in spec.parentRefs.clone() ?? Vec.new() {
         // En una malla, el padre puede ser un Service: por ahí no se entra desde fuera.
         if (p.kind ?? "Gateway") != "Gateway" { continue }
         let parent = InletParent { r#namespace: p.r#namespace.clone() ?? ns.clone(), name: p.name.clone() ?? "", section: p.sectionName.clone() ?? "" }
         for told in status.parents ?? Vec.new() {
             let to = told.parentRef ?? ApiParentRef {}
-            if (to.name ?? "") != parent.name || (to.r#namespace ?? ns) != parent.r#namespace || (to.sectionName ?? "") != parent.section { continue }
+            if (to.name.clone() ?? "") != parent.name || (to.r#namespace.clone() ?? ns) != parent.r#namespace || (to.sectionName.clone() ?? "") != parent.section { continue }
             parent.conditions = [to_condition(c) for c in told.conditions ?? Vec.new()]
         }
         out.parents.push(parent)
@@ -334,14 +334,14 @@ fn parse_gates(json: str) -> Vec<Gate> fails { ParseError } {
         let spec = g.spec ?? ApiGateSpec {}
         let status = g.status ?? ApiGateStatus {}
         let listeners: Vec<str> = Vec.new()
-        for l in spec.listeners ?? Vec.new() {
+        for l in spec.listeners.clone() ?? Vec.new() {
             let host = l.hostname ?? ""
             listeners.push("${l.name ?? ""}: ${l.protocol ?? ""} ${l.port ?? 0}${if host == "" { "" } else { ", $host" }}")
         }
         out.push(Gate {
-            r#namespace: meta.r#namespace ?? "", name: meta.name ?? "", class: spec.gatewayClassName ?? "", listeners,
-            addresses: [a.value.clone() ?? "" for a in status.addresses ?? Vec.new()],
-            conditions: [to_condition(c) for c in status.conditions ?? Vec.new()],
+            r#namespace: meta.r#namespace.clone() ?? "", name: meta.name.clone() ?? "", class: spec.gatewayClassName.clone() ?? "", listeners,
+            addresses: [a.value.clone() ?? "" for a in status.addresses.clone() ?? Vec.new()],
+            conditions: [to_condition(c) for c in status.conditions.clone() ?? Vec.new()],
         })
     }
     out

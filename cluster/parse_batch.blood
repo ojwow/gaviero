@@ -18,7 +18,7 @@ fn to_job(j: ApiJob) -> JobRow {
     let state: JobState = .Running
     let reason = ""
     let ended_at = instant(status.completionTime)
-    for c in status.conditions ?? Vec.new() {
+    for c in status.conditions.clone() ?? Vec.new() {
         if !is_true(c) { continue }
         match c.kind ?? "" {
             "Complete" => state = .Complete,
@@ -34,12 +34,12 @@ fn to_job(j: ApiJob) -> JobRow {
         }
     }
     let cron = ""
-    for o in meta.ownerReferences ?? Vec.new() {
+    for o in meta.ownerReferences.clone() ?? Vec.new() {
         if (o.kind ?? "") == "CronJob" { cron = o.name.clone() ?? "" }
     }
     JobRow {
-        r#namespace: meta.r#namespace ?? "",
-        name: meta.name ?? "",
+        r#namespace: meta.r#namespace.clone() ?? "",
+        name: meta.name.clone() ?? "",
         cron,
         state,
         health: job_health(state),
@@ -55,28 +55,28 @@ fn to_job(j: ApiJob) -> JobRow {
 
 fn template_image(spec: ApiJobSpec) -> str {
     let template = spec.template ?? ApiTemplate {}
-    first_image(template.spec ?? ApiPodSpec {})
+    first_image(template.spec.clone() ?? ApiPodSpec {})
 }
 
 fn to_cronjob(c: ApiCronJob) -> CronRow {
     let meta = c.metadata ?? ApiMeta {}
     let spec = c.spec ?? ApiCronSpec {}
     let status = c.status ?? ApiCronStatus {}
-    let running: Vec<ApiOwner> = status.active ?? Vec.new()
+    let running: Vec<ApiOwner> = status.active.clone() ?? Vec.new()
     let active = running.len().to_u32()
     let last_at = instant(status.lastScheduleTime)
     let last_ok_at = instant(status.lastSuccessfulTime)
     CronRow {
-        r#namespace: meta.r#namespace ?? "",
-        name: meta.name ?? "",
-        schedule: spec.schedule ?? "",
-        time_zone: spec.timeZone ?? "",
+        r#namespace: meta.r#namespace.clone() ?? "",
+        name: meta.name.clone() ?? "",
+        schedule: spec.schedule.clone() ?? "",
+        time_zone: spec.timeZone.clone() ?? "",
         suspended: spec.suspend ?? false,
         active,
         last_at,
         last_ok_at,
         health: cron_health(active, last_at, last_ok_at),
-        image: template_image((spec.jobTemplate ?? ApiJobTemplate {}).spec ?? ApiJobSpec {}),
+        image: template_image((spec.jobTemplate.clone() ?? ApiJobTemplate {}).spec ?? ApiJobSpec {}),
     }
 }
 

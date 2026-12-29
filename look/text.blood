@@ -10,7 +10,8 @@ const APP_ID: str = "gaviero"
 enum Lang { Es, En }
 
 /// El idioma del sistema: español o, si es cualquier otro, inglés.
-fn system_lang() -> Lang needs { std.sys.Env } {
+fn system_lang() -> Lang needs { std.sys.Env, std.sys.Process } {
+    if on_windows() { return if windows_lang().starts_with("es") { .Es } else { .En } }
     lang_of(std.sys.Env.var("LC_ALL") ?? "", std.sys.Env.var("LC_MESSAGES") ?? "", std.sys.Env.var("LANG") ?? "")
 }
 

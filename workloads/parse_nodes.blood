@@ -15,7 +15,7 @@ fn parse_node_usage(json: str) -> Vec<NodeUsage> fails { ParseError } {
     for item in body.items.all {
         let meta = item.metadata ?? ApiMeta {}
         let used = item.usage ?? ApiResources {}
-        out.push(NodeUsage { name: meta.name ?? "", cpu: milli_cores(used), memory: bytes_of(used) })
+        out.push(NodeUsage { name: meta.name.clone() ?? "", cpu: milli_cores(used), memory: bytes_of(used) })
     }
     out
 }
@@ -24,15 +24,15 @@ fn to_node(n: ApiNode) -> NodeRow {
     let meta = n.metadata ?? ApiMeta {}
     let spec = n.spec ?? ApiNodeSpec {}
     let status = n.status ?? ApiNodeStatus {}
-    let room = status.allocatable ?? ApiResources {}
+    let room = status.allocatable.clone() ?? ApiResources {}
     let roles: Vec<str> = Vec.new()
     for l in to_labels(meta.labels) {
         if l.key.starts_with(ROLE_PREFIX) { roles.push(l.key[ROLE_PREFIX.len..l.key.len].clone()) }
     }
     roles.sort()
-    let problem = node_trouble(status.conditions ?? Vec.new())
+    let problem = node_trouble(status.conditions.clone() ?? Vec.new())
     NodeRow {
-        name: meta.name ?? "",
+        name: meta.name.clone() ?? "",
         roles,
         cordoned: spec.unschedulable ?? false,
         health: if problem == "" { .Healthy } else { .Broken },

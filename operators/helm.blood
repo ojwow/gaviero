@@ -9,18 +9,11 @@ const HELM_MAX: u64 = 8 * 1024 * 1024
 /// Cada cuánto se mira si hay que dejarlo.
 const HELM_POLL_NS: u64 = 50_000_000
 
-/// Con qué se le pregunta y cuánto se le espera.
-struct Kubectl {
-    /// El programa y sus primeros argumentos.
-    words: Vec<str>,
-    limit_ns: u64 = HELM_NS,
-}
-
-/// El de verdad, atado al clúster del proxy. Como el proxy, muere si Gaviero muere.
-///
-/// Tampoco mira las preferencias del usuario: ver `KUBECTL`.
-fn kubectl_for(context: str) -> Kubectl {
-    Kubectl { words: ["setpriv", "--pdeathsig", "TERM", "env", "KUBERC=off", "KUBECTL_KUBERC=false", "kubectl", "--context=$context"] }
+/// El de verdad, atado al clúster del proxy.
+fn kubectl_for(context: str) -> Kubectl needs { std.sys.Env } {
+    let kubectl = Kubectl.new(true)
+    kubectl.words.push("--context=$context")
+    kubectl
 }
 
 /// Lo único que se le pregunta por los Secrets. Vacío `ns`: en todo el clúster.
@@ -52,11 +45,9 @@ fn fetch_releases(kubectl: Kubectl, home: str, mut only: str, list: ListKind, wa
 fn ask_kubectl(kubectl: Kubectl, ns: str, list: ListKind, wanted: std.sync.Mutex<Vec<ListKind>>) -> str
     needs { std.sys.Process } fails { KubeError }
 {
-    let cmd = std.sys.command(kubectl.words[0])
-    for i in 1..kubectl.words.len() { cmd.args.push(kubectl.words[i].clone()) }
-    cmd.args.append_move(release_args(ns))
+    let cmd = kubectl.command(release_args(ns))
     let child = try { std.sys.spawn_io(cmd, proxy_streams())? } catch {
-        std.sys.IoError { kind, .. } => fail if kind == .NotFound { KubeError.NoSetpriv } else { KubeError.Unreachable },
+        std.sys.IoError { kind, .. } => fail if kind == .NotFound { missing_program() } else { KubeError.Unreachable },
     }
     let got = try read_table(mut child, kubectl.limit_ns, list, wanted)
     // Si aún no ha acabado, lo mata.

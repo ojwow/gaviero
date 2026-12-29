@@ -56,7 +56,7 @@ cd gaviero-*-linux-x86_64
 ./install.sh
 ```
 
-**From the source code:** the same `./install.sh`, in this folder. It downloads what it needs (about 140 MB) and compiles.
+**From the source code:** the same `./install.sh`, in this folder. It downloads what it needs (about 165 MB) and compiles.
 
 Either way, if a package is missing it gives you the exact command to install it, and Gaviero ends up in the applications menu and in `~/.local/bin/gaviero`. `./install.sh --check` only checks.
 

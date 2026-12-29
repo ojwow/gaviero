@@ -42,14 +42,14 @@ fn parse_services(json: str) -> Vec<Service> fails { ParseError } {
         let meta = item.metadata ?? ApiMeta {}
         let spec = item.spec ?? ApiServiceSpec {}
         services.push(Service {
-            name: meta.name ?? "",
+            name: meta.name.clone() ?? "",
             selector: to_labels(spec.selector),
-            kind: spec.r#type ?? "ClusterIP",
-            headless: (spec.clusterIP ?? "") == "None",
+            kind: spec.r#type.clone() ?? "ClusterIP",
+            headless: (spec.clusterIP.clone() ?? "") == "None",
             unready_too: spec.publishNotReadyAddresses ?? false,
             ports: [port_text(p) for p in spec.ports ?? Vec.new()],
-            doors: [to_door(p) for p in spec.ports ?? Vec.new()],
-            external: spec.externalName ?? "",
+            doors: [to_door(p) for p in spec.ports.clone() ?? Vec.new()],
+            external: spec.externalName.clone() ?? "",
         })
     }
     services
@@ -81,21 +81,21 @@ fn to_ingress(i: ApiIngress) -> Ingress {
     let meta = i.metadata ?? ApiMeta {}
     let spec = i.spec ?? ApiIngressSpec {}
     let backends: Vec<Backend> = Vec.new()
-    for rule in spec.rules ?? Vec.new() {
+    for rule in spec.rules.clone() ?? Vec.new() {
         let http = rule.http ?? ApiHttpRule {}
-        for path in http.paths ?? Vec.new() {
+        for path in http.paths.clone() ?? Vec.new() {
             add_backend(mut backends, rule.host ?? "*", path.path ?? "", path.backend ?? ApiBackend {})
         }
     }
-    add_backend(mut backends, "*", "", spec.defaultBackend ?? ApiBackend {})
-    Ingress { name: meta.name ?? "", backends }
+    add_backend(mut backends, "*", "", spec.defaultBackend.clone() ?? ApiBackend {})
+    Ingress { name: meta.name.clone() ?? "", backends }
 }
 
 /// Añade el Service del backend, si lo tiene y no estaba ya con ese host y esa ruta.
 fn add_backend(mut backends: Vec<Backend>, host: str, path: str, backend: ApiBackend) {
     let service = backend.service ?? ApiServiceRef {}
-    if service.name is .Some(name) {
-        let port = service.port ?? ApiPortRef {}
+    if service.name.clone() is .Some(name) {
+        let port = service.port.clone() ?? ApiPortRef {}
         let number = if port.number is .Some(n) { "$n" } else { port.name ?? "" }
         let new = Backend { host: host.clone(), path: path.clone(), service: name.clone(), port: number }
         if !backends.contains(new) { backends.push(new) }

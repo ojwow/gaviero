@@ -13,15 +13,16 @@ fn random_name() -> str needs { std.sys.Random } fails { std.os.Errno } {
 }
 
 /// Una carpeta nueva y privada para el socket: en `XDG_RUNTIME_DIR` o, si ahí no se puede o la
-/// ruta del socket no cabría, en la temporal. De paso borra las de Gavieros que murieron de golpe.
+/// ruta del socket no cabría, en la temporal. En Windows, solo en `AppData\Local`, que ya es privada: la temporal la
+/// puede haber cambiado alguien a una de todos, y ahí los permisos de `PRIVATE_MODE` no hacen nada. De paso borra las de Gavieros que murieron de golpe.
 fn make_private_dir() -> str
-    needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Unix, std.sys.Net } fails { KubeError }
+    needs { SystemSocket, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Unix, std.sys.Net } fails { KubeError }
 {
     let name = try { "$DIR_PREFIX${random_name()?}" } catch { std.os.Errno { .. } => fail .NoPrivateDir }
-    let places: Vec<str> = [std.sys.Env.var("XDG_RUNTIME_DIR") ?? "", std.sys.temp_dir(), "/tmp"]
+    let places: Vec<str> = if on_windows() { [std.sys.state_dir() ?? ""] } else { [std.sys.Env.var("XDG_RUNTIME_DIR") ?? "", std.sys.temp_dir(), "/tmp"] }
     for place in places {
         let dir = "$place/$name"
-        if !place.starts_with("/") || socket_path(dir).len > std.os.UNIX_PATH_MAX { continue }
+        if !std.path.is_abs(place) || socket_path(dir).len > longest_socket_path() { continue }
         remove_dead_dirs(place)
         let made = try { std.sys.Fs.create_dir_mode(dir, PRIVATE_MODE)?; true } catch { std.sys.IoError { .. } => false }
         if made { return dir }
@@ -31,16 +32,12 @@ fn make_private_dir() -> str
 
 /// Una carpeta es de un Gaviero muerto si su socket sigue ahí y nadie escucha en él. En las de
 /// otros usuarios no se puede ni probar, así que no se tocan.
-fn remove_dead_dirs(place: str) needs { std.sys.Fs, std.sys.Unix, std.sys.Net } {
+fn remove_dead_dirs(place: str) needs { SystemSocket, std.sys.Fs, std.sys.Unix, std.sys.Net } {
     let entries = try { std.sys.Fs.list(place)? } catch { std.sys.IoError { .. } => return }
     for e in entries {
         if e.kind != .Dir || !e.name.starts_with(DIR_PREFIX) { continue }
         let dir = "$place/${e.name}"
-        let dead = try {
-            std.sys.Net.close_quiet(std.sys.Unix.connect(socket_path(dir))?)
-            false
-        } catch { std.sys.IoError { kind, .. } => kind == std.sys.IoKind.Other { code: std.os.ECONNREFUSED } }
-        if dead { remove_private_dir(dir) }
+        if is_dead_socket(socket_path(dir)) { remove_private_dir(dir) }
     }
 }
 
@@ -65,7 +62,7 @@ struct OpenBodies {
 
 /// Un `http.Client` que habla siempre por el socket `path`, diga lo que diga la dirección.
 /// `http.ClientFetch` solo sabe ir por TCP.
-layer UnixClient(path: str): http.Client needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+layer UnixClient(path: str): http.Client needs { SystemSocket, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let cap: http.BodyMintCap = http.next_client_issuer()
     let store: std.sync.Shared<std.sync.Mutex<OpenBodies>> = std.sync.Shared.new_mutex<OpenBodies>(OpenBodies {})
 
@@ -118,22 +115,17 @@ fn wrong_handle() -> http.ClientError {
 
 /// Una petición y su respuesta entera, en una conexión propia.
 fn exchange(path: str, req: http.ClientRequest) -> (u16, http.ClientHeaders, Vec<u8>)
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { http.ClientError }
+    needs { SystemSocket, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { http.ClientError }
 {
-    let fd = try { provide { std.sys.Unix.Live } { std.sys.Unix.connect(path)? } } catch {
-        e => fail http.ClientError.Request {
-            method: req.method,
-            url: req.url.clone(),
-            kind: http.RequestError.Connect { detail: "$e" },
-        },
-    }
-    provide { http.TlsNone } {
-        let stream = http.HttpStream.open_fd(move fd, req, http.StreamConfig {
-            allow_http: true,
-            max_body_bytes: .Some(req.max_response_bytes),
-        })?
-        defer http.HttpStream.close(move stream)
-        let bytes = stream.read_all_bytes()?
-        (stream.status(), stream.headers(), move bytes)
+    provide { std.sys.Unix.Live } {
+        provide { DirectStream } {
+            let stream = open_stream(path, req, http.StreamConfig {
+                allow_http: true,
+                max_body_bytes: .Some(req.max_response_bytes),
+            })?
+            defer http.HttpStream.close(move stream)
+            let bytes = stream.read_all_bytes()?
+            (stream.status(), stream.headers(), move bytes)
+        }
     }
 }

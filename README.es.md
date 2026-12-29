@@ -58,7 +58,7 @@ cd gaviero-*-linux-x86_64
 ./install.sh
 ```
 
-**Desde el código:** el mismo `./install.sh`, en esta carpeta. Descarga lo que le hace falta (unos 140 MB) y compila.
+**Desde el código:** el mismo `./install.sh`, en esta carpeta. Descarga lo que le hace falta (unos 165 MB) y compila.
 
 De las dos formas, si falta algún paquete te da la orden exacta para instalarlo, y Gaviero queda en el menú de aplicaciones y en `~/.local/bin/gaviero`. `./install.sh --check` solo comprueba.
 

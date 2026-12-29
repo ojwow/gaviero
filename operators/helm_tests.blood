@@ -2,7 +2,8 @@
 namespace gaviero
 
 test "kubectl is asked one fixed thing, tied to the cluster and without the preferences of the user" {
-    assert std.text.join(kubectl_for("mi cluster; rm -rf /").words, "\n") == "setpriv\n--pdeathsig\nTERM\nenv\nKUBERC=off\nKUBECTL_KUBERC=false\nkubectl\n--context=mi cluster; rm -rf /"
+    let words = provide { std.sys.Host } { kubectl_for("mi cluster; rm -rf /").words }
+    assert std.text.join(words, "\n") == "setpriv\n--pdeathsig\nTERM\nenv\nKUBERC=off\nKUBECTL_KUBERC=false\nkubectl\n--context=mi cluster; rm -rf /"
     assert std.text.join(release_args(""), " ") == "get secrets -A -l owner=helm -L name,version,status,modifiedAt --no-headers"
     // Un namespace no puede pasar por otra opción.
     assert std.text.join(release_args("--raw=/api"), " ") == "get secrets --namespace=--raw=/api -l owner=helm -L name,version,status,modifiedAt --no-headers"

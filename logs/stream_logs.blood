@@ -14,13 +14,13 @@ const LOG_TAIL_MIN: u64 = 100
 
 /// Lee los logs que pida la ventana y guarda los que diga. `socket` es el del proxy. Acaba al cancelar su tarea.
 fn run_logs(socket: str, scribe: std.sync.Mutex<Scribe>)
-    needs { http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.tasks.Tasks }
+    needs { SystemSocket, http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.tasks.Tasks }
 {
     let _ = all { follow_asks(socket, scribe), run_saves(scribe) }
 }
 
 fn follow_asks(socket: str, scribe: std.sync.Mutex<Scribe>)
-    needs { http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
+    needs { SystemSocket, http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
 {
     loop {
         let wanted = scribe.with { mut s => s.logs.ask.clone() }
@@ -36,14 +36,14 @@ fn nap(ms: i64) -> bool needs { std.tasks.Tasks } {
 
 /// Lee lo que pide `ask` hasta que la ventana pida otra cosa: mira qué pods hay y abre una tarea por contenedor.
 fn follow_ask(socket: str, ask: LogAsk, scribe: std.sync.Mutex<Scribe>)
-    needs { http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
+    needs { SystemSocket, http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
 {
     // La primera que acaba corta a la otra, con todo lo que cuelgue de ella: también una petición a medias.
     let _ = race { wait_change(ask.request, scribe), keep_streams(socket, ask, scribe) }
 }
 
 fn keep_streams(socket: str, ask: LogAsk, scribe: std.sync.Mutex<Scribe>) -> bool
-    needs { http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
+    needs { SystemSocket, http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
 {
     scope {
         let streams = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
@@ -116,7 +116,7 @@ fn LogDesk.settle(mut d: LogDesk, ask: LogAsk, move got: Result<Vec<LogPod>, Kub
 /// Lee uno de los contenedores que hay que abrir, hasta que se acabe o se corte. `opening` son los que se abren a
 /// la vez, para repartir las líneas de antes.
 fn follow_source(socket: str, ask: LogAsk, opening: u64, scribe: std.sync.Mutex<Scribe>)
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
+    needs { SystemSocket, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
 {
     let request = ask.request
     let claimed = scribe.with { mut s => s.logs.claim(request) }
@@ -134,35 +134,36 @@ fn follow_source(socket: str, ask: LogAsk, opening: u64, scribe: std.sync.Mutex<
 fn read_source(
     socket: str, url: str, source: LogSource, request: u64, who: u64, scribe: std.sync.Mutex<Scribe>, mut left: Vec<LogLine>,
 ) -> SourceState
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock }
+    needs { SystemSocket, std.sys.Net, std.sys.Poll, std.sys.Clock }
 {
     let ask = http.ClientRequest {
         // Un contenedor callado puede pasar horas sin escribir nada.
         timeout: http.ClientTimeout { connect_ms: REQUEST_MS, headers_ms: REQUEST_MS, idle_ms: 0, total_ms: 0 },
         ..http.ClientRequest.get(url)
     }
-    let fd = try { provide { std.sys.Unix.Live } { std.sys.Unix.connect(socket)? } } catch { std.sys.IoError { .. } => return .Cut }
-    provide { http.TlsNone } {
-        try {
-            let stream = http.HttpStream.open_fd(move fd, ask, http.StreamConfig { allow_http: true })?
-            defer http.HttpStream.close(move stream)
-            if stream.status() != 200 { return log_refusal(stream.status(), read_some(mut stream)?) }
-            scribe.with { mut s => s.logs.opened(request, who) }
-            let reader = LineReader {}
-            let resume = Resume { at: source.last_at, same: source.same }
-            loop {
-                let chunk = stream.next_chunk()?
-                let lines: Vec<LogLine> = Vec.new()
-                match chunk {
-                    .Some(bytes) => reader.feed(bytes) { raw, lost => resume.keep(mut lines, read_line(raw, lost, resume.seen)) },
-                    .None => reader.finish() { raw, lost => resume.keep(mut lines, read_line(raw, lost, resume.seen)) },
+    provide { std.sys.Unix.Live } {
+        provide { DirectStream } {
+            try {
+                let stream = open_stream(socket, ask, http.StreamConfig { allow_http: true })?
+                defer http.HttpStream.close(move stream)
+                if stream.status() != 200 { return log_refusal(stream.status(), read_some(mut stream)?) }
+                scribe.with { mut s => s.logs.opened(request, who) }
+                let reader = LineReader {}
+                let resume = Resume { at: source.last_at, same: source.same }
+                loop {
+                    let chunk = stream.next_chunk()?
+                    let lines: Vec<LogLine> = Vec.new()
+                    match chunk {
+                        .Some(bytes) => reader.feed(bytes) { raw, lost => resume.keep(mut lines, read_line(raw, lost, resume.seen)) },
+                        .None => reader.finish() { raw, lost => resume.keep(mut lines, read_line(raw, lost, resume.seen)) },
+                    }
+                    if chunk is .None && !source.final { left.append_move(std.mem.take(mut lines)) }
+                    if lines.len() > 0 { scribe.with { mut s => s.logs.heard(request, who, move lines) } }
+                    if chunk is .None { return .Read }
                 }
-                if chunk is .None && !source.final { left.append_move(std.mem.take(mut lines)) }
-                if lines.len() > 0 { scribe.with { mut s => s.logs.heard(request, who, move lines) } }
-                if chunk is .None { return .Read }
-            }
-            .Cut
-        } catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => .Cut }
+                .Cut
+            } catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => .Cut }
+        }
     }
 }
 

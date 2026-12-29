@@ -9,7 +9,7 @@ fn test_place() -> str needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoEr
 }
 
 /// La carpeta que sale con estas variables de entorno, o el error.
-fn private_dir_with(runtime: str, tmp: str) -> str needs { std.sys.Fs, std.sys.Random, std.sys.Unix, std.sys.Net } {
+fn private_dir_with(runtime: str, tmp: str) -> str needs { SystemSocket, std.sys.Fs, std.sys.Random, std.sys.Unix, std.sys.Net } {
     let vars = try {
         std.sys.EnvMap.from([("XDG_RUNTIME_DIR", runtime.clone()), ("TMPDIR", tmp.clone())])?
     } catch { std.Malformed { .. } => std.sys.EnvMap.empty() }
@@ -23,7 +23,7 @@ fn names_in(place: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 test "the folder is new, private and in the runtime folder" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, LinuxSocket } {
         let place = test_place()?
         let one = private_dir_with(place, "/no-existe")
         let two = private_dir_with(place, "/no-existe")
@@ -41,7 +41,7 @@ test "the folder is new, private and in the runtime folder" {
 }
 
 test "a runtime folder that is missing, relative or too long is not used" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, LinuxSocket } {
         let place = test_place()?
         let long = "$place/${std.text.repeat("a", 90)}"
         std.sys.Fs.create_dir_mode(long, PRIVATE_MODE)?
@@ -59,7 +59,7 @@ test "a runtime folder that is missing, relative or too long is not used" {
 }
 
 test "what a killed Gaviero left is removed, and nothing else" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, LinuxSocket } {
         let place = test_place()?
         for name in ["gaviero-muerta", "gaviero-viva", "gaviero-arrancando", "otra"] {
             std.sys.Fs.create_dir_mode("$place/$name", PRIVATE_MODE)?
@@ -97,7 +97,7 @@ fn get_text(url: str) -> str needs { http.Client } {
 }
 
 test "requests go through the socket and long answers arrive whole" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, LinuxSocket } {
         let place = test_place()?
         let path = socket_path(place)
         let listener = std.sys.Unix.listen(path, 8)?
@@ -120,7 +120,7 @@ test "requests go through the socket and long answers arrive whole" {
 }
 
 test "a request without an answer ends when its task is cancelled" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, LinuxSocket } {
         let place = test_place()?
         let path = socket_path(place)
         let listener = std.sys.Unix.listen(path, 8)?

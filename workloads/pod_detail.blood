@@ -233,19 +233,19 @@ fn to_detail(p: ApiPod) -> PodDetail {
     let status = p.status ?? ApiPodStatus {}
     let meta = p.metadata ?? ApiMeta {}
     let containers: Vec<ContainerRow> = Vec.new()
-    let mains: Vec<ApiContainerStatus> = status.containerStatuses ?? Vec.new()
-    let inits: Vec<ApiContainerStatus> = status.initContainerStatuses ?? Vec.new()
-    for c in spec.containers ?? Vec.new() { containers.push(to_container(c, .Main, mains)) }
-    for c in spec.initContainers ?? Vec.new() {
+    let mains: Vec<ApiContainerStatus> = status.containerStatuses.clone() ?? Vec.new()
+    let inits: Vec<ApiContainerStatus> = status.initContainerStatuses.clone() ?? Vec.new()
+    for c in spec.containers.clone() ?? Vec.new() { containers.push(to_container(c, .Main, mains)) }
+    for c in spec.initContainers.clone() ?? Vec.new() {
         containers.push(to_container(c, if (c.restartPolicy ?? "") == "Always" { .Sidecar } else { .Init }, inits))
     }
     PodDetail {
         row: to_pod(p),
         labels: to_labels(meta.labels),
-        phase: status.phase ?? "",
-        message: status.message ?? "",
+        phase: status.phase.clone() ?? "",
+        message: status.message.clone() ?? "",
         containers,
-        conditions: [to_condition(c) for c in status.conditions ?? Vec.new()],
+        conditions: [to_condition(c) for c in status.conditions.clone() ?? Vec.new()],
     }
 }
 
@@ -273,7 +273,7 @@ fn to_container(c: ApiContainer, role: ContainerRole, all: Vec<ApiContainerStatu
         out.digest = digest_of(s.imageID ?? "")
         out.state = to_state(s.state ?? ApiContainerState {})
         let last = s.lastState ?? ApiContainerState {}
-        if last.terminated is .Some(end) { out.last = .Some(to_ending(end)) }
+        if last.terminated.clone() is .Some(end) { out.last = .Some(to_ending(end)) }
     }
     out
 }

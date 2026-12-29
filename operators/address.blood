@@ -126,7 +126,10 @@ const OPENER_COMMAND: [str; 1] = ["xdg-open"]
 const OPENER_NS: u64 = 4_000_000_000
 
 /// Abre `a` con el navegador del usuario. Devuelve qué ha ido mal, si algo.
-fn open_address(a: Address) -> Option<Text> needs { std.sys.Process } { open_with(OPENER_COMMAND, a) }
+fn open_address(a: Address) -> Option<Text> needs { std.sys.Process } {
+    if on_windows() { return open_with(["rundll32", "url.dll,FileProtocolHandler"], a) }
+    open_with(OPENER_COMMAND, a)
+}
 
 /// Arranca `command` con la dirección como último argumento, tal cual y sin intérprete de órdenes. No acaba con
 /// Gaviero: es de quien lo ha pedido.

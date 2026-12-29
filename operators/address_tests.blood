@@ -63,8 +63,8 @@ test "a host that is not ascii is shown in punycode, and that is what opens" {
     assert visited("https://españa.es/") == "https://xn--espaa-rta.es/"
     // Un punto que un navegador convierte en otro se enseña ya convertido.
     assert visited("https://evil。example/") == "https://evil.example/"
-    // Una letra que se parece a otra nunca se enseña como ella.
-    assert visited("https://ｅvil.example/") == "https://xn--vil-376s.example/"
+    // Las letras anchas son para un navegador las normales: se enseña el sitio que abriría.
+    assert visited("https://ｅvil.example/") == "https://evil.example/"
     // Y lo que no es ascii detrás del sitio, codificado.
     assert visited("https://example.com/año?q=ñ") == "https://example.com/a%C3%B1o?q=%C3%B1"
 }

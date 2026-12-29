@@ -34,7 +34,7 @@ fn parse_events(json: str) -> Vec<Event> fails { ParseError } {
             first,
             count,
             warning: (item.r#type ?? "") == "Warning",
-            container: container_in(object.fieldPath ?? ""),
+            container: container_in(object.fieldPath.clone() ?? ""),
         })
     }
     events
@@ -76,18 +76,18 @@ fn to_pod(p: ApiPod) -> PodRow {
     let owner = pod_owner(meta)
     let counts = count_containers(spec, status)
     PodRow {
-        r#namespace: meta.r#namespace ?? "",
-        name: meta.name ?? "",
+        r#namespace: meta.r#namespace.clone() ?? "",
+        name: meta.name.clone() ?? "",
         owner_kind: owner.kind ?? "",
         owner: owner.name ?? "",
         image: first_image(spec),
-        node: spec.nodeName ?? "",
+        node: spec.nodeName.clone() ?? "",
         created_at: seconds(meta.creationTimestamp),
         ready: counts.ready,
         containers: counts.total,
         restarts: counts.restarts,
         restarted_at: counts.restarted_at,
-        finished: (status.phase ?? "") == "Succeeded" && reason == "",
+        finished: (status.phase.clone() ?? "") == "Succeeded" && reason == "",
         healthy: reason == "",
         reason,
         out_of_memory,
@@ -151,7 +151,7 @@ fn add_container(mut out: ContainerCounts, c: ApiContainerStatus, stays: bool) {
     out.restarts = std.num.min(restarts, 4_294_967_295).to_u32()
     if (c.restartCount ?? 0) == 0 { return }
     let last = c.lastState ?? ApiContainerState {}
-    let ended = last.terminated ?? ApiStateDetail {}
+    let ended = last.terminated.clone() ?? ApiStateDetail {}
     let .Some(at) = instant(ended.finishedAt) else { return }
     out.restarted_at = .Some(std.num.max(out.restarted_at ?? at, at))
 }
@@ -164,7 +164,7 @@ fn crashed_out_of_memory(status: ApiPodStatus) -> bool {
     for c in all {
         if (waiting_reason(c) ?? "") != "CrashLoopBackOff" { continue }
         let last = c.lastState ?? ApiContainerState {}
-        let terminated = last.terminated ?? ApiStateDetail {}
+        let terminated = last.terminated.clone() ?? ApiStateDetail {}
         if (terminated.reason ?? "") == "OOMKilled" { found = true }
     }
     found
@@ -227,25 +227,25 @@ fn is_generic_wait(reason: str) -> bool {
 /// Terminó con código 0.
 fn completed(c: ApiContainerStatus) -> bool {
     let state = c.state ?? ApiContainerState {}
-    if state.terminated is .Some(terminated) { (terminated.exitCode ?? 0) == 0 } else { false }
+    if state.terminated.clone() is .Some(terminated) { (terminated.exitCode ?? 0) == 0 } else { false }
 }
 
 fn waiting_reason(c: ApiContainerStatus) -> Option<str> {
     let state = c.state ?? ApiContainerState {}
-    let waiting = state.waiting ?? ApiStateDetail {}
+    let waiting = state.waiting.clone() ?? ApiStateDetail {}
     waiting.reason.clone()
 }
 
 fn terminated_reason(c: ApiContainerStatus) -> Option<str> {
     let state = c.state ?? ApiContainerState {}
-    let terminated = state.terminated ?? ApiStateDetail {}
+    let terminated = state.terminated.clone() ?? ApiStateDetail {}
     terminated.reason.clone()
 }
 
 /// El motivo de un contenedor que terminó con un código distinto de 0.
 fn failure_reason(c: ApiContainerStatus) -> Option<str> {
     let state = c.state ?? ApiContainerState {}
-    let terminated = state.terminated ?? ApiStateDetail {}
+    let terminated = state.terminated.clone() ?? ApiStateDetail {}
     if (terminated.exitCode ?? 0) == 0 { return .None }
     terminated.reason.clone()
 }

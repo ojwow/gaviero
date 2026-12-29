@@ -1,6 +1,6 @@
 # Notas de Blood
 
-Lo que ha hecho falta saber en la práctica con Blood 0.0.19. Para el resto: `blood guide language`, `blood guide ui`, `blood show NOMBRE` y `blood map --sig 'std.sync.Channel*'`.
+Lo que ha hecho falta saber en la práctica con Blood 0.0.26. Para el resto: `blood guide language`, `blood guide ui`, `blood show NOMBRE` y `blood map --sig 'std.sync.Channel*'`.
 
 ## Nombres y tests
 

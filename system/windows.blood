@@ -1,0 +1,126 @@
+/// Lo propio de Windows: sus sockets Unix, que Blood aún no sabe usar, y lo que se le pregunta al escritorio.
+namespace gaviero
+
+/// `WSAPOLLFD`.
+@derive(Copy)
+@repr(C)
+struct PollSlot {
+    sock: u64,
+    events: i16,
+    revents: i16 = 0,
+}
+
+/// Los nombres de los parámetros son los de Windows.
+@target(os: "windows")
+shareable extern service WindowsSys {
+    fn wsa_socket(af: i32, ty: i32, proto: i32, proto_info: Option<std.ffi.Ptr<u8>>, group: u32, flags: u32) -> u64 = "WSASocketW"
+    fn connect(sock: u64, @ptr addr: [u8], namelen: i32) -> i32 = "connect"
+    fn wsa_poll(mut fds: PollSlot, count: u32, limit_ms: i32) -> i32 = "WSAPoll"
+    fn send(sock: u64, @ptr buf: [u8], len: i32, flags: i32) -> i32 = "send"
+    fn recv(sock: u64, @ptr mut buf: [u8], len: i32, flags: i32) -> i32 = "recv"
+    fn closesocket(sock: u64) -> i32 = "closesocket"
+    fn wsa_last_error() -> i32 = "WSAGetLastError"
+}
+
+fn on_windows() -> bool { std.os.target() is .Windows }
+
+// El socket.
+
+/// La ruta más larga de un socket Unix. En Windows, los 108 bytes de su dirección menos el cero del final.
+fn longest_socket_path() -> u64 { if on_windows() { 107 } else { std.os.UNIX_PATH_MAX } }
+
+/// La dirección de un socket Unix: la familia en dos bytes y la ruta.
+fn unix_address(path: str) -> Vec<u8> {
+    let out: Vec<u8> = [1, 0]
+    let given: [u8] = path
+    for b in given { out.push(b) }
+    while out.len() < 110 { out.push(0) }
+    out
+}
+
+const AF_UNIX_WINDOWS: i32 = 1
+const SOCK_STREAM_WINDOWS: i32 = 1
+/// `POLLRDNORM` y `POLLWRNORM`.
+const CAN_READ: i16 = 0x100
+const CAN_WRITE: i16 = 0x10
+
+fn socket_error() -> std.os.Errno needs { WindowsSys } {
+    if !(std.os.target() is .Windows) { return std.os.Errno { code: std.os.ENOSYS } }
+    std.os.Errno { code: std.sys.wsa_err_to_errno(WindowsSys.wsa_last_error()) }
+}
+
+/// Los sockets Unix de Windows. En Linux no se usa, y ahí todo falla. Aquí no vale `on_windows`: para dejar fuera del
+/// programa las funciones de Windows, Blood tiene que ver la pregunta en cada sitio.
+layer WindowsSocket: SystemSocket needs { WindowsSys } {
+    fn open(path: str) -> u64 fails { std.os.Errno } {
+        if !(std.os.target() is .Windows) { fail socket_error() }
+        if path == "" || path.len > longest_socket_path() { fail std.os.Errno { code: std.os.EINVAL } }
+        std.sys.wsa_ensure()?
+        let address = unix_address(path)
+        let sock = WindowsSys.wsa_socket(AF_UNIX_WINDOWS, SOCK_STREAM_WINDOWS, 0, .None, 0, std.sys.WIN_WSA_SOCKET_FLAGS)
+        if sock == std.sys.WIN_INVALID_SOCKET { fail socket_error() }
+        if WindowsSys.connect(sock, address.view_of(), address.len().to_i32()) != 0 {
+            let error = socket_error()
+            let _ = WindowsSys.closesocket(sock)
+            fail error
+        }
+        sock
+    }
+    fn wait(sock: u64, to_write: bool, limit_ms: i32) -> bool fails { std.os.Errno } {
+        if !(std.os.target() is .Windows) { fail socket_error() }
+        let slot = PollSlot { sock, events: if to_write { CAN_WRITE } else { CAN_READ } }
+        let ready = WindowsSys.wsa_poll(mut slot, 1, limit_ms)
+        if ready < 0 { fail socket_error() }
+        ready > 0
+    }
+    fn send(sock: u64, data: [u8]) -> u64 fails { std.os.Errno } {
+        if !(std.os.target() is .Windows) { fail socket_error() }
+        let sent = WindowsSys.send(sock, data, data.len.to_i32(), 0)
+        if sent < 0 { fail socket_error() }
+        sent.to_u64()
+    }
+    fn recv(sock: u64, max: u64) -> Vec<u8> fails { std.os.Errno } {
+        if !(std.os.target() is .Windows) { fail socket_error() }
+        let out: Vec<u8> = Vec.filled(max, 0)
+        let got = WindowsSys.recv(sock, mut out, max.to_i32(), 0)
+        if got < 0 { fail socket_error() }
+        out.truncate(got.to_u64())
+        out
+    }
+    fn close(sock: u64) { if std.os.target() is .Windows { let _ = WindowsSys.closesocket(sock) } }
+}
+
+// El escritorio.
+
+/// Lo que dice el registro de un valor de este usuario, tal como lo imprime `reg`; vacío si no está.
+fn ask_registry(key: str, name: str) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("reg")
+    cmd.args = ["query", "HKCU\\$key", "/v", name.clone()]
+    cmd.stderr = .Null
+    cmd.timeout_ns = 1_500_000_000
+    try { registry_value(std.sys.Process.run(cmd)?.stdout, name) } catch { std.sys.IoError { .. } | std.sys.Nonzero { .. } => "" }
+}
+
+/// El valor de `    NOMBRE    REG_SZ    VALOR`.
+fn registry_value(said: str, name: str) -> str {
+    for line in std.text.lines(said) {
+        let words = [w.clone() for w in std.text.split(line.trim(), " ") if w != ""]
+        if words.len() >= 3 && words[0] == name && words[1].starts_with("REG_") { return words[2].clone() }
+    }
+    ""
+}
+
+/// Si las aplicaciones están en oscuro. `.None` si Windows no lo dice.
+fn windows_dark() -> Option<bool> needs { std.sys.Process } {
+    match ask_registry("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme") {
+        "0x0" => .Some(true),
+        "0x1" => .Some(false),
+        _ => .None,
+    }
+}
+
+/// El idioma de los menús, como `es-ES`; si el usuario no ha elegido ninguno, el de sus fechas y números.
+fn windows_lang() -> str needs { std.sys.Process } {
+    let menus = ask_registry("Control Panel\\Desktop", "PreferredUILanguages")
+    if menus != "" { menus } else { ask_registry("Control Panel\\International", "LocaleName") }
+}

@@ -21,7 +21,7 @@ RATE = 5000  # líneas por segundo, entre los cuatro pods de carrito
 FIRST_LIMIT = 1000  # ms, desde que se elige una carga hasta ver sus líneas
 LATE_LIMIT = 1500  # ms que puede llevar escrita la última línea que se tiene
 
-LOGS = ("90", "537")
+LOGS = ("90", "607")
 LINES = (270, 560, 500, 190)
 FIELD = (490, 118, 200, 26)
 FOLLOW = (253, 163, 16, 16)

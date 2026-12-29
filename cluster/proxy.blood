@@ -60,15 +60,8 @@ fn rejected_paths() -> str {
     std.text.join(paths, ",")
 }
 
-/// Los argumentos de `setpriv`, que mata al proxy si Gaviero muere de golpe.
 fn proxy_args(context: str, socket: str) -> Vec<str> {
     [
-        "--pdeathsig",
-        "TERM",
-        "env",
-        "KUBERC=off",
-        "KUBECTL_KUBERC=false",
-        "kubectl",
         "proxy",
         // kubectl lo crea con permiso 0700, que en un socket es lo mismo que 0600, y no abre puertos.
         "--unix-socket=$socket",
@@ -83,22 +76,22 @@ fn proxy_args(context: str, socket: str) -> Vec<str> {
 
 /// Abre el proxy para el clúster activo de kubectl.
 ///
-/// Solo desde el hilo principal: `--pdeathsig` salta cuando acaba el hilo que lanzó
+/// Solo desde el hilo principal: `--pdeathsig` (ver `Kubectl.new`) salta cuando acaba el hilo que lanzó
 /// al hijo, no el programa, así que desde otra tarea el proxy moriría antes de tiempo.
 fn open_proxy() -> Proxy
-    needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Unix, std.sys.Net } fails { KubeError }
+    needs { SystemSocket, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Unix, std.sys.Net } fails { KubeError }
 {
-    let context = current_context()?
-    let (ns, server) = context_details(context)?
+    let quick = Kubectl.new(false)
+    let context = current_context(quick)?
+    let (ns, server) = context_details(quick, context)?
     let dir = make_private_dir()?
     errdefer remove_private_dir(dir)
-    let cmd = std.sys.command("setpriv")
-    cmd.args = proxy_args(context, socket_path(dir))
+    let cmd = Kubectl.new(true).command(proxy_args(context, socket_path(dir)))
     let child = try {
         std.sys.spawn_io(cmd, proxy_streams())?
     } catch {
         std.sys.IoError { kind, .. } => {
-            if kind == .NotFound { fail .NoSetpriv }
+            if kind == .NotFound { fail missing_program() }
             fail .Unreachable
         },
     }
@@ -165,22 +158,56 @@ fn Proxy.close(move p: Proxy) needs { std.sys.Process, std.sys.Fs } {
 
 /// Cómo se arranca `kubectl`, siempre. Sin las preferencias del usuario (`kuberc`), que cambian lo que hace una orden sin
 /// que se vea en ella: a `proxy` le pueden quitar el filtro (`disable-filter`) y a `get`, hacerle sacar los Secrets enteros.
-const KUBECTL: [str; 4] = ["env", "KUBERC=off", "KUBECTL_KUBERC=false", "kubectl"]
+///
+struct Kubectl {
+    /// El programa y sus primeros argumentos.
+    words: Vec<str>,
+    /// En Windows no hay `env`: aquí van todas las variables, como `NOMBRE=valor`.
+    env: Option<Vec<str>> = .None,
+    /// Lo que espera a una lista de Helm.
+    limit_ns: u64 = HELM_NS,
+}
 
-/// `kubectl` con estos argumentos, para acabar enseguida.
-fn kubectl_command(args: Vec<str>) -> std.sys.Command {
-    let cmd = std.sys.command(KUBECTL[0])
-    cmd.args = [KUBECTL[i].clone() for i in 1..KUBECTL.len]
+const NO_PREFERENCES: [str; 2] = ["KUBERC=off", "KUBECTL_KUBERC=false"]
+
+/// Con `tied` muere si Gaviero muere de golpe. En Windows, siempre: de eso se encarga Blood.
+fn Kubectl.new(tied: bool) -> Kubectl needs { std.sys.Env } {
+    if on_windows() {
+        let env: Vec<str> = NO_PREFERENCES.to_vec()
+        for v in std.sys.Env.vars_bytes() {
+            let name = std.text.upper(std.text.from_utf8_lossy(v.key.view_of()))
+            if name != "KUBERC" && name != "KUBECTL_KUBERC" { env.push("${std.text.from_utf8_lossy(v.key.view_of())}=${std.text.from_utf8_lossy(v.value.view_of())}") }
+        }
+        return Kubectl { words: ["kubectl"], env: .Some(env) }
+    }
+    let words: Vec<str> = if tied { ["setpriv", "--pdeathsig", "TERM"] } else { Vec.new() }
+    words.append_move(["env", NO_PREFERENCES[0].clone(), NO_PREFERENCES[1].clone(), "kubectl"])
+    Kubectl { words }
+}
+
+fn Kubectl.command(k: Kubectl, args: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(k.words[0])
+    cmd.args = [k.words[i].clone() for i in 1..k.words.len()]
     for a in args { cmd.args.push(a.clone()) }
+    cmd.env = k.env.clone()
+    cmd
+}
+
+/// Una orden de las que acaban enseguida.
+fn Kubectl.quick(k: Kubectl, args: Vec<str>) -> std.sys.Command {
+    let cmd = k.command(args)
     cmd.timeout_ns = START_NS
     cmd
 }
 
+/// Lo que falta si no arranca uno con `tied`.
+fn missing_program() -> KubeError { if on_windows() { .NoKubectl } else { .NoSetpriv } }
+
 /// `env` ha arrancado y no lo encuentra.
 fn not_found(output: std.sys.Output) -> bool { output.status == std.sys.Exit.Code { code: 127 } }
 
-fn current_context() -> str needs { std.sys.Process } fails { KubeError } {
-    let cmd = kubectl_command(["config", "current-context"])
+fn current_context(kubectl: Kubectl) -> str needs { std.sys.Process } fails { KubeError } {
+    let cmd = kubectl.quick(["config", "current-context"])
     let context = try {
         std.sys.Process.run(cmd)?.stdout.trim()
     } catch {
@@ -200,8 +227,8 @@ fn current_context() -> str needs { std.sys.Process } fails { KubeError } {
 const CONTEXT_DETAILS: str = "jsonpath={.contexts[0].context.namespace}|{.clusters[0].cluster.server}"
 
 /// El namespace del contexto y la dirección de su clúster. Pregunta solo por la configuración, sin ir a él.
-fn context_details(context: str) -> (str, str) needs { std.sys.Process } fails { KubeError } {
-    let cmd = kubectl_command(["config", "view", "--minify", "--context=$context", "-o", CONTEXT_DETAILS])
+fn context_details(kubectl: Kubectl, context: str) -> (str, str) needs { std.sys.Process } fails { KubeError } {
+    let cmd = kubectl.quick(["config", "view", "--minify", "--context=$context", "-o", CONTEXT_DETAILS])
     let said = try {
         std.sys.Process.run(cmd)?.stdout.trim()
     } catch {

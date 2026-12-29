@@ -443,18 +443,18 @@ fn to_log_pod(p: ApiLogPod) -> LogPod {
     let meta = p.metadata ?? ApiLogMeta {}
     let spec = p.spec ?? ApiPodSpec {}
     let status = p.status ?? ApiPodStatus {}
-    let said: Vec<ApiContainerStatus> = status.containerStatuses ?? Vec.new()
-    said.append_move(status.initContainerStatuses ?? Vec.new())
+    let said: Vec<ApiContainerStatus> = status.containerStatuses.clone() ?? Vec.new()
+    said.append_move(status.initContainerStatuses.clone() ?? Vec.new())
     let containers: Vec<LogContainer> = Vec.new()
-    for c in spec.containers ?? Vec.new() { containers.push(to_log_container(c, .Main, said)) }
+    for c in spec.containers.clone() ?? Vec.new() { containers.push(to_log_container(c, .Main, said)) }
     let first = if containers.len() == 0 { "" } else { containers[0].name.clone() }
-    let starters: Vec<ApiContainer> = spec.initContainers ?? Vec.new()
+    let starters: Vec<ApiContainer> = spec.initContainers.clone() ?? Vec.new()
     for c in starters { if (c.restartPolicy ?? "") == "Always" { containers.push(to_log_container(c, .Sidecar, said)) } }
     for c in starters { if (c.restartPolicy ?? "") != "Always" { containers.push(to_log_container(c, .Init, said)) } }
-    let notes = meta.annotations ?? std.Map.new()
+    let notes = meta.annotations.clone() ?? std.Map.new()
     let chosen = notes.get_cloned(DEFAULT_CONTAINER) ?? ""
     LogPod {
-        name: meta.name ?? "",
+        name: meta.name.clone() ?? "",
         created_at: seconds(meta.creationTimestamp),
         main: if (containers.any { c => c.name == chosen }) { chosen } else { first },
         containers,
@@ -469,11 +469,11 @@ fn to_log_container(c: ApiContainer, role: ContainerRole, said: Vec<ApiContainer
         if (s.name ?? "") != name { continue }
         out.restarts = s.restartCount ?? 0
         let last = s.lastState ?? ApiContainerState {}
-        if last.terminated is .Some(end) { out.last = .Some((end.reason ?? "", end.exitCode ?? 0)) }
+        if last.terminated.clone() is .Some(end) { out.last = .Some((end.reason ?? "", end.exitCode ?? 0)) }
         let now = s.state ?? ApiContainerState {}
         out.state = if now.running.is_some() {
             .Running
-        } else if now.terminated is .Some(end) {
+        } else if now.terminated.clone() is .Some(end) {
             LogContainerState.Ended(end.reason ?? "", end.exitCode ?? 0)
         } else {
             LogContainerState.Waiting(waiting_reason(s) ?? "")

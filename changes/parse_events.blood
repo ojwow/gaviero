@@ -110,13 +110,14 @@ fn parse_cluster_events(json: str) -> Vec<ClusterEvent> fails { ParseError } {
 
 fn to_cluster_event(e: ApiEvent) -> ClusterEvent {
     let object = e.involvedObject ?? ApiObject {}
+    let meta = e.metadata ?? ApiMeta {}
     let (count, first, at) = event_times(e)
     ClusterEvent {
-        r#namespace: (e.metadata ?? ApiMeta {}).r#namespace ?? "",
-        object_kind: object.kind ?? "",
-        object: object.name ?? "",
-        object_ns: object.r#namespace ?? "",
-        uid: object.uid ?? "",
+        r#namespace: meta.r#namespace.clone() ?? "",
+        object_kind: object.kind.clone() ?? "",
+        object: object.name.clone() ?? "",
+        object_ns: object.r#namespace.clone() ?? "",
+        uid: object.uid.clone() ?? "",
         word: e.r#type.clone() ?? "Normal",
         reason: e.reason.clone() ?? "",
         message: shorten(e.message ?? "", MAX_EVENT_TEXT),
@@ -210,7 +211,7 @@ fn parse_owners(json: str) -> Vec<(str, Owner)> fails { ParseError } {
     for item in body.items.all {
         let meta = item.metadata ?? ApiMeta {}
         let own = pod_owner(meta)
-        if meta.uid is .Some(uid) { out.push((uid, Owner { kind: own.kind ?? "", name: own.name ?? "" })) }
+        if meta.uid.clone() is .Some(uid) { out.push((uid, Owner { kind: own.kind ?? "", name: own.name ?? "" })) }
     }
     out
 }

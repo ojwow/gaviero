@@ -152,11 +152,11 @@ fn parse_asked(kind: Kind, json: str) -> Vec<Asked> fails { ParseError } {
         let spec = item.spec ?? ApiAskedSpec {}
         let status = item.status ?? ApiAskedStatus {}
         out.push(Asked {
-            r#namespace: meta.r#namespace ?? "", name: meta.name ?? "", uid: meta.uid ?? "",
-            template: spec.template ?? std.json.Value.Null, limit: spec.revisionHistoryLimit ?? 10,
-            update: if kind == .StatefulSet { status.updateRevision ?? "" } else { "" },
+            r#namespace: meta.r#namespace.clone() ?? "", name: meta.name.clone() ?? "", uid: meta.uid.clone() ?? "",
+            template: spec.template.clone() ?? std.json.Value.Null, limit: spec.revisionHistoryLimit ?? 10,
+            update: if kind == .StatefulSet { status.updateRevision.clone() ?? "" } else { "" },
             updated: status.updatedNumberScheduled ?? (status.updatedReplicas ?? 0),
-            old: status.currentRevision ?? "", old_pods: status.currentReplicas ?? 0,
+            old: status.currentRevision.clone() ?? "", old_pods: status.currentReplicas ?? 0,
         })
     }
     out
@@ -168,17 +168,17 @@ fn parse_versions(json: str) -> Vec<(str, Version)> fails { ParseError } {
     let out: Vec<(str, Version)> = Vec.new()
     for item in body.items.all {
         let meta = item.metadata ?? ApiVersionMeta {}
-        let notes: std.Map<str, str> = meta.annotations ?? std.Map.new()
+        let notes: std.Map<str, str> = meta.annotations.clone() ?? std.Map.new()
         let number = item.revision ?? whole_number(notes.lookup_str("deployment.kubernetes.io/revision") ?? "")
         let owner = ""
-        for o in meta.ownerReferences ?? Vec.new() { if o.controller ?? false { owner = o.uid.clone() ?? "" } }
+        for o in meta.ownerReferences.clone() ?? Vec.new() { if o.controller ?? false { owner = o.uid.clone() ?? "" } }
         if number == 0 || owner == "" { continue }
         let was = [whole_number(n) for n in std.text.split(notes.lookup_str("deployment.kubernetes.io/revision-history") ?? "", ",") if whole_number(n) != 0]
         let written: i64 = 0
-        for m in meta.managedFields ?? Vec.new() { written = std.num.max(written, seconds(m.time)) }
+        for m in meta.managedFields.clone() ?? Vec.new() { written = std.num.max(written, seconds(m.time)) }
         let template = version_template(item)
         out.push((owner, Version {
-            object: meta.name ?? "", number, returned: was.len() > 0, was, created_at: seconds(meta.creationTimestamp),
+            object: meta.name.clone() ?? "", number, returned: was.len() > 0, was, created_at: seconds(meta.creationTimestamp),
             // Solo vale para un ControllerRevision: ver `find_returned`.
             back_at: if item.revision is .Some(_) { written } else { 0 },
             pods: if item.status is .Some(status) { status.replicas } else { .None },

@@ -1,0 +1,108 @@
+/// Tests del camino de Windows sobre un socket de Linux: lo mismo que se le pide a `UnixClient` en `socket_tests.blood`.
+namespace gaviero
+
+/// Un socket de Linux usado por su número, como los de Windows.
+layer LinuxSocket: SystemSocket needs { std.sys.Net, std.sys.Poll } {
+    fn open(path: str) -> u64 fails { std.os.Errno } {
+        try { provide { std.sys.Unix.Live } { std.os.into_raw(std.sys.Unix.connect(path)?).to_u64() } } catch {
+            std.sys.IoError { kind: .Other { code }, .. } => fail std.os.Errno { code },
+            _ => fail std.os.Errno { code: std.os.ENOENT },
+        }
+    }
+    fn wait(sock: u64, to_write: bool, limit_ms: i32) -> bool fails { std.os.Errno } {
+        try {
+            let poller = std.sys.Poll.open()?
+            std.sys.Poll.register(mut poller, sock.to_i32(), std.sys.Token { raw: 1 }, std.sys.Interest.of(if to_write { .Writable } else { .Readable }))?
+            let events: Vec<std.sys.PollEvent> = Vec.new()
+            let ready = std.sys.Poll.wait(mut poller, mut events, .Some(limit_ms.to_u64() * 1_000_000))?
+            std.sys.Poll.close(mut poller)?
+            ready > 0
+        } catch { std.sys.IoError { .. } => fail std.os.Errno { code: std.os.EBADF } }
+    }
+    fn send(sock: u64, data: [u8]) -> u64 fails { std.os.Errno } {
+        let fd = std.os.from_raw(sock.to_i32())
+        let sent = try std.sys.Net.send(fd, data)
+        let _ = std.os.into_raw(move fd)
+        if sent is .Err(_) { fail std.os.Errno { code: std.os.EPIPE } }
+        data.len
+    }
+    fn recv(sock: u64, max: u64) -> Vec<u8> fails { std.os.Errno } {
+        let fd = std.os.from_raw(sock.to_i32())
+        let bytes = std.bytes.Bytes.new()
+        let got = try std.sys.Net.recv_upto(fd, mut bytes, max)
+        let _ = std.os.into_raw(move fd)
+        if got is .Err(_) { fail std.os.Errno { code: std.os.EBADF } }
+        [b for b in bytes.view_of()]
+    }
+    fn close(sock: u64) { std.sys.Net.close_quiet(std.os.from_raw(sock.to_i32())) }
+}
+
+/// El cuerpo de la respuesta, o en qué ha fallado.
+fn ask_direct(path: str, limit_ms: u64) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let ask = http.ClientRequest { timeout: http.ClientTimeout { connect_ms: limit_ms, headers_ms: limit_ms, idle_ms: limit_ms, total_ms: 0 }, ..http.ClientRequest.get("$API/api/v1/nodes?limit=500") }
+    provide { LinuxSocket } {
+        provide { DirectStream } {
+            try {
+                let stream = open_direct(path, ask, http.StreamConfig { allow_http: true })?
+                defer http.HttpStream.close(move stream)
+                "${stream.status()} ${std.text.from_utf8_lossy(stream.read_all_bytes()?.view_of())}"
+            } catch {
+                http.ClientError.Request { kind, .. } => match kind { .Connect { .. } => "no conecta", .Timeout { .. } => "tarda", .Cancelled => "cancelada", _ => "$kind" },
+                http.ClientError.Response { .. } => "mala respuesta",
+            }
+        }
+    }
+}
+
+test "the way of Windows sends the same request and reads long answers whole" {
+    provide { std.sys.Host, std.tasks.PoolTasks, LinuxSocket } {
+        let place = test_place()?
+        let path = socket_path(place)
+        let listener = std.sys.Unix.listen(path, 8)?
+        let body = std.text.repeat("0123456789", 20_000)
+        let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhola,\r\n7\r\n timonel\r\n0\r\n\r\n"
+        let chunks = std.text.replace(chunked, "7\r\n timonel", "8\r\n timonel")
+        for (reply, want) in [("HTTP/1.1 200 OK\r\nContent-Length: ${body.len}\r\n\r\n$body", "200 $body"), (chunks, "200 hola, timonel"), ("HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno", "403 no")] {
+            let asked = ""
+            scope {
+                let server = fork { answer_once(listener, reply) }
+                assert ask_direct(path, REQUEST_MS) == want
+                asked = server.join_ok()
+            }
+            assert asked.starts_with("GET /api/v1/nodes?limit=500 HTTP/1.1\r\n")
+            let host = std.text.lower(asked)
+            assert host.contains("host: localhost\r\n")
+        }
+        std.sys.Net.close(move listener)?
+        assert ask_direct(path, REQUEST_MS) == "no conecta"
+        assert is_dead_socket(path)
+        std.sys.Fs.remove_tree(place)?
+        assert ask_direct(path, REQUEST_MS) == "no conecta"
+        assert !is_dead_socket(path)
+    }
+}
+
+test "the way of Windows gives up on time and when its task is cancelled" {
+    provide { std.sys.Host, std.tasks.PoolTasks, LinuxSocket } {
+        let place = test_place()?
+        let path = socket_path(place)
+        let listener = std.sys.Unix.listen(path, 8)?
+        assert ask_direct(path, 150) == "tarda"
+        let start = std.perf.now_ns()
+        scope {
+            let worker = fork { ask_direct(path, 60_000) }
+            std.time.sleep(std.time.millis(200))
+            worker.cancel()
+        }
+        assert std.perf.now_ns() - start < 2_000_000_000
+        std.sys.Net.close(move listener)?
+        std.sys.Fs.remove_tree(place)?
+    }
+}
+
+test "what Windows receives" {
+    let address = unix_address("C:/a/proxy.sock")
+    assert address.len() == 110 && address[0] == 1 && address[1] == 0 && address[2] == 'C' && address[16] == 'k' && address[17] == 0 && address[109] == 0
+    let said = "\r\nHKEY_CURRENT_USER\\Software\\X\r\n    AppsUseLightTheme    REG_DWORD    0x0\r\n\r\n"
+    assert registry_value(said, "AppsUseLightTheme") == "0x0" && registry_value(said, "Otro") == "" && registry_value("", "x") == ""
+}

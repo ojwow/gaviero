@@ -46,16 +46,21 @@ struct Contrast {
 }
 
 fn contrast_of(move good: Option<Side>, move bad: Side) -> Contrast {
-    let rows: Vec<DiffRow> = Vec.new()
-    if good is .Some(g) {
-        rows = asked_rows(g, bad)
-        rows.append_move(standing_rows(g, bad))
-        // De dos grupos de filas ya ordenados, lo igual va al final del suyo.
-        rows.sort_by { (a: DiffRow, b: DiffRow) -> std.Ordering => row_rank(a).cmp(row_rank(b)) }
-        g.asked.clear()
+    match move good {
+        .Some(g) => {
+            let rows = asked_rows(g, bad)
+            rows.append_move(standing_rows(g, bad))
+            // De dos grupos de filas ya ordenados, lo igual va al final del suyo.
+            rows.sort_by { (a: DiffRow, b: DiffRow) -> std.Ordering => row_rank(a).cmp(row_rank(b)) }
+            g.asked.clear()
+            bad.asked.clear()
+            Contrast { good: .Some(g), bad, rows }
+        },
+        .None => {
+            bad.asked.clear()
+            Contrast { good: .None, bad }
+        },
     }
-    bad.asked.clear()
-    Contrast { good, bad, rows }
 }
 
 fn row_rank(r: DiffRow) -> u8 { (if r.asked { 0u8 } else { 2 }) + if r.same { 1u8 } else { 0 } }
@@ -210,8 +215,8 @@ fn side_of(detail: PodDetail, raw: ApiRawPod) -> Side {
         for l in detail.labels { if l.key == key && out.revision.key == "" { out.revision = l.clone() } }
     }
     let meta = raw.metadata ?? ApiRawMeta {}
-    if meta.labels is .Some(v) { flatten(v, Place { field: "labels" }, mut out.asked) }
-    if meta.annotations is .Some(v) { flatten(v, Place { field: "annotations" }, mut out.asked) }
+    if meta.labels.clone() is .Some(v) { flatten(v, Place { field: "labels" }, mut out.asked) }
+    if meta.annotations.clone() is .Some(v) { flatten(v, Place { field: "annotations" }, mut out.asked) }
     let .Some(spec) = raw.spec else { return out }
     flatten(spec, Place {}, mut out.asked)
     for list in ["containers", "initContainers"] {

@@ -75,7 +75,7 @@ struct LogWatch {
 
 /// Lee logs contra ese servidor hasta que `enough` líneas hayan llegado o pasen 8 segundos, y luego deja de mirar.
 fn watch_book(move book: Book, ask: LogAsk, enough: u64) -> LogWatch
-    needs { std.sys.Fs, std.sys.Random, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
+    needs { SystemSocket, std.sys.Fs, std.sys.Random, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
     fails { std.sys.IoError, std.os.Errno }
 {
     let place = test_place()?
@@ -127,7 +127,7 @@ fn seen_lines(lines: Vec<LogLine>) -> str {
 }
 
 test "a log is followed line by line and cut as soon as nobody looks" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, LinuxSocket } {
         let book = Book { pods: [pods_json(["web-5d9f-a1"])], logs: [ok_log("2026-12-24T18:45:00Z uno\n2026-12-24T18:45:01Z dos\n")] }
         let w = watch_book(move book, ask_for(.Main, false), 2)?
         assert w.lines == "uno|dos"
@@ -140,7 +140,7 @@ test "a log is followed line by line and cut as soon as nobody looks" {
 }
 
 test "a stream that is cut goes on where it was, with no line twice" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, LinuxSocket } {
         let first = "2026-12-24T18:45:00.1Z uno\n2026-12-24T18:45:00.2Z dos\n2026-12-24T18:45:00.2Z tres\n"
         let book = Book {
             pods: [pods_json(["web-5d9f-a1"])],
@@ -156,7 +156,7 @@ test "a stream that is cut goes on where it was, with no line twice" {
 }
 
 test "a cut in the middle of a line does not leave it cut" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, LinuxSocket } {
         // Anuncia más de lo que manda y cuelga: ni el trozo ni la hora de esa línea valen.
         let text = "2026-12-24T18:45:00.1Z uno\n2026-12-24T18:45:00.2Z ente"
         let broken = "HTTP/1.1 200 OK\r\nContent-Length: 9000\r\n\r\n$text"
@@ -175,7 +175,7 @@ test "a cut in the middle of a line does not leave it cut" {
 }
 
 test "a pod that joins is read and one that goes says so" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, LinuxSocket } {
         let book = Book {
             pods: [pods_json(["web-5d9f-a1"]), pods_json(["web-5d9f-b2"])],
             logs: ["${ok_log("2026-12-24T18:45:00Z viejo\n")}$LAST_CHUNK", ok_log("2026-12-24T18:45:05Z nuevo\n")],
@@ -187,7 +187,7 @@ test "a pod that joins is read and one that goes says so" {
 }
 
 test "every refusal is told apart, and reading the others goes on" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, LinuxSocket } {
         let book = Book { pods: [pods_json(["web-5d9f-a1", "web-5d9f-b2"])], logs: [no_log("403 Forbidden", "no"), no_log("403 Forbidden", "no")] }
         let denied = watch_book(move book, ask_for(.Main, false), 1)?
         assert denied.board == "a1:sin-permiso b2:sin-permiso" && denied.lines == ""
@@ -201,7 +201,7 @@ test "every refusal is told apart, and reading the others goes on" {
 }
 
 test "a line of 1 MB without a jump arrives cut" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, LinuxSocket } {
         let long = "2026-12-24T18:45:00Z ${std.text.repeat("x", 1024 * 1024)}\n2026-12-24T18:45:01Z fin\n"
         let book = Book { pods: [pods_json(["web-5d9f-a1"])], logs: [ok_log(long)] }
         let w = watch_book(move book, ask_for(.Main, false), 2)?
@@ -210,7 +210,7 @@ test "a line of 1 MB without a jump arrives cut" {
 }
 
 test "a file is new, private and never written over" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, LinuxSocket } {
         let place = test_place()?
         let job = SaveJob { dir: place.clone(), name: "web-20261224-194500", text: "hola\n" }
         let one = save_new(job)?
@@ -236,7 +236,7 @@ test "the downloads folder is the one of the desktop" {
     assert log_file_name(LogSubject.Pod { r#namespace: "x", name: "a/../b" }, 1_798_137_900, 3600) == "a_.._b-20261224-194500"
     // Y cabe en el límite del disco, con lo que se le pone detrás.
     assert log_file_name(LogSubject.Pod { r#namespace: "x", name: std.text.repeat("a", 253) }, 1_798_137_900, 3600).len < 240
-    provide { std.sys.Host } {
+    provide { std.sys.Host, LinuxSocket } {
         let place = test_place()?
         std.sys.Fs.make_dir_all("$place/.config")?
         let env = std.sys.EnvMap.from([("HOME", place.clone())])?

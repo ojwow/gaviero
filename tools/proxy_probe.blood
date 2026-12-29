@@ -7,7 +7,7 @@ fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 fn run(hold: bool)
     needs {
         std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random,
-        std.sys.Unix, std.sys.Net, std.sys.Poll, std.tasks.Tasks,
+        std.sys.Unix, std.sys.Net, std.sys.Poll, std.tasks.Tasks, gaviero.SystemSocket,
     }
     fails { gaviero.KubeError }
 {
@@ -27,7 +27,7 @@ fn run(hold: bool)
 }
 
 /// Pide lo mismo que Gaviero y lo resume.
-fn show_lists(home: str, context: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Fs, std.sys.Process, http.Client, std.tasks.Tasks } fails { gaviero.KubeError } {
+fn show_lists(home: str, context: str) needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Fs, std.sys.Process, http.Client, std.tasks.Tasks } fails { gaviero.KubeError } {
     let all: Vec<gaviero.ListKind> = [.StatefulSets, .DaemonSets, .Jobs, .CronJobs, .Hpas]
     for list in all {
         let seen = ""
@@ -157,7 +157,7 @@ fn summary(r: gaviero.Reply) -> str {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, gaviero.WindowsSys, gaviero.WindowsSocket } {
         try {
             run(std.os.args().contains("--hold"))?
             0

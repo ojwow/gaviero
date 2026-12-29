@@ -1,6 +1,6 @@
 # Desarrollo de Gaviero en Linux
 
-Probado en Ubuntu 24.04 x86_64, sin tarjeta gráfica, con Blood 0.0.19 y wgpu-native v29.0.0.0.
+Probado en Ubuntu 24.04 x86_64, sin tarjeta gráfica, con Blood 0.0.26 y wgpu-native v29.0.0.0.
 
 ## 1. Preparar el PC (una vez)
 
@@ -144,7 +144,7 @@ De un pod solo se deja pasar `pods/NOMBRE/log`: el guion comprueba que `exec`, `
 
 Los Secrets no pasan por el proxy, que filtra por ruta y no puede distinguir una lista sin contenido. Lo de Helm lo pregunta `operators/helm.blood` con `kubectl get secrets -A -l owner=helm -L name,version,status,modifiedAt --no-headers`, que pide al clúster una tabla (`as=Table`) sin contenido. Dos cosas que hay que mantener:
 
-- `KUBERC=off`, en esta orden y en todas las de `kubectl` (`KUBECTL`, en `cluster/proxy.blood`). Desde kubectl 1.34, `~/.kube/kuberc` puede poner `yaml` como salida por defecto de `get`, y se imprimirían los Secrets enteros, o `disable-filter` en `proxy`, y pasaría todo. `tools/test_kubectl.sh` lo prueba con uno que hace las dos cosas.
+- `KUBERC=off`, en esta orden y en todas las de `kubectl` (`NO_PREFERENCES`, en `cluster/proxy.blood`). Desde kubectl 1.34, `~/.kube/kuberc` puede poner `yaml` como salida por defecto de `get`, y se imprimirían los Secrets enteros, o `disable-filter` en `proxy`, y pasaría todo. `tools/test_kubectl.sh` lo prueba con uno que hace las dos cosas.
 - No contar columnas. Una etiqueta que falta sale en blanco, y el tipo de un Secret puede llevar espacios. El nombre y la revisión salen del nombre del Secret, y el resto solo se cree si la línea acaba repitiéndolos.
 
 La aplicación entera, con su ventana, se prueba con esto (necesita `xdotool`, y `Xvfb` si no hay pantalla):
@@ -155,7 +155,7 @@ tools/test_app.sh    # OK si todo va bien
 
 Comprueba que la ventana sale enseguida aunque el clúster tarde, que cerrarla corta lo que se esté pidiendo, que se abren un mapa y un pod con el teclado, que el buscador lleva a cualquier sitio, que los pods solo se piden con su pantalla abierta, que el filtro y `j`/`k` van con teclas de verdad, que el tema sigue al sistema y que nunca queda un proxy, tampoco con `kill -9`. También que sigue abierta si el proxy muere.
 
-El instalador se prueba con `tools/test_install.sh`: usa una carpeta personal temporal, descarga unos 140 MB y tarda cerca de un minuto.
+El instalador se prueba con `tools/test_install.sh`: usa una carpeta personal temporal, descarga unos 165 MB y tarda cerca de un minuto.
 
 Contra un servidor de Kubernetes de verdad, creado para la prueba en este mismo PC (tarda unos 3 minutos):
 
@@ -227,3 +227,14 @@ GAVIERO_BIN=RUTA/bin/gaviero tools/test_app.sh
 El primero deja en `build/` el archivo para Linux y su SHA-256. Lleva el programa ya compilado, con wgpu-native dentro, y el mismo `install.sh`: si encuentra `bin/gaviero` a su lado, lo instala sin descargar ni compilar. El segundo prueba el programa del paquete, una vez descomprimido.
 
 La glibc mínima es la del sistema donde se compila; el script dice cuál ha salido. Con Ubuntu 24.04 es la 2.38.
+
+## 10. Windows
+
+En pruebas: aún no se publica. Lo propio de cada sistema está en la carpeta `system`.
+
+- Blood no sabe usar sockets Unix en Windows. `windows.blood` llama a las funciones de Windows y `direct_socket.blood` se las da a `http.HttpStream` como si fueran su TLS. No hay ningún puerto abierto. Ese camino también se prueba en Linux, con `LinuxSocket`.
+- No hay `setpriv` ni `env`: a los procesos que arranca Gaviero los mata Blood si él muere, y las variables van en `Kubectl.env`.
+- El tema y el idioma se le preguntan a `reg`, y las direcciones se abren con `rundll32`.
+- La carpeta del socket y el historial van en `AppData\Local`, y la letra, en `fonts`, al lado del programa.
+
+`tools/windows.ps1` lo compila y lo prueba con el `kubectl` de verdad y el clúster inventado. GitHub lo ejecuta al subir algo a la rama `windows` (`.github/workflows/windows.yml`) y deja el programa, las capturas y lo que ha dicho cada paso en el archivo `gaviero-windows`.

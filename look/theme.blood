@@ -101,8 +101,9 @@ fn Theme.mono(t: Theme, size: f32) -> ui.Font { ui.Font.sized(size, t.faces.mono
 
 // Claro u oscuro.
 
-/// Si hay un bus de sesión al que preguntar. Sin él, `gdbus` arrancaría uno y lo dejaría suelto.
-fn has_session_bus() -> bool needs { std.sys.Env, std.sys.Fs } {
+/// Si hay a quien preguntar. En Linux, un bus de sesión: sin él, `gdbus` arrancaría uno y lo dejaría suelto.
+fn can_ask_scheme() -> bool needs { std.sys.Env, std.sys.Fs } {
+    if on_windows() { return true }
     if (std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? "") != "" { return true }
     let dir = std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""
     dir != "" && (std.sys.Fs.exists("$dir/bus") ?? false)
@@ -111,6 +112,7 @@ fn has_session_bus() -> bool needs { std.sys.Env, std.sys.Fs } {
 /// Si el escritorio está en oscuro, según su portal, que es donde lo ponen GNOME, KDE y los demás.
 /// `.None` si no hay a quien preguntar.
 fn system_dark() -> Option<bool> needs { std.sys.Process } {
+    if on_windows() { return windows_dark() }
     let cmd = std.sys.command("gdbus")
     cmd.args = [
         "call", "--session", "--timeout", "1",
@@ -133,8 +135,10 @@ fn scheme_of(said: str) -> Option<bool> {
     .Some(said.contains("uint32 1>"))
 }
 
-/// Dónde guarda Gaviero lo suyo: `XDG_STATE_HOME` o, si no vale, `~/.local/state`. Vacía si no hay dónde.
+/// Dónde guarda Gaviero lo suyo: `XDG_STATE_HOME` o, si no vale, `~/.local/state`; en Windows, `AppData\Local`.
+/// Vacía si no hay dónde.
 fn state_dir() -> str needs { std.sys.Env } {
+    if on_windows() { return if std.sys.state_dir() is .Some(local) { "$local/$APP_ID" } else { "" } }
     state_dir_of(std.sys.Env.var("XDG_STATE_HOME") ?? "", std.sys.Env.var("HOME") ?? "")
 }
 
@@ -179,8 +183,9 @@ struct Faces {
 fn Faces.system() -> Faces { Faces { text: ui.FACE_REGULAR, strong: ui.FACE_SEMIBOLD, mono: ui.FACE_MONO } }
 
 /// Dónde puede estar la letra: con el programa instalado en `X/bin`, en `X/share`; si no, donde la
-/// deja el repositorio.
+/// deja el repositorio. En Windows, al lado del programa.
 fn font_dirs(program: str) -> Vec<str> {
+    if on_windows() { return ["${std.path.parent(program) ?? "."}/fonts", "assets/fonts"] }
     let dirs: Vec<str> = Vec.new()
     let parts = std.text.split(program, "/")
     if parts.len() > 2 {

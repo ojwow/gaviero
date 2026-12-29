@@ -23,12 +23,6 @@ test "the proxy is a private socket and read-only" {
         r#"^/apis/metrics\.k8s\.io/v[a-z0-9]+/(namespaces/[^/]+/)?pods$"#,
     ]
     let want: Vec<str> = [
-        "--pdeathsig",
-        "TERM",
-        "env",
-        "KUBERC=off",
-        "KUBECTL_KUBERC=false",
-        "kubectl",
         "proxy",
         "--unix-socket=/run/user/1000/gaviero-x/proxy.sock",
         "--append-server-path",
@@ -38,6 +32,14 @@ test "the proxy is a private socket and read-only" {
         "--context=mi cluster; rm -rf /",
     ]
     assert std.text.join(args, "\n") == std.text.join(want, "\n")
+}
+
+test "every kubectl ignores the preferences of the user, and the long ones die with Gaviero" {
+    if on_windows() { return }
+    provide { std.sys.Host } {
+        assert std.text.join(Kubectl.new(false).words, " ") == "env KUBERC=off KUBECTL_KUBERC=false kubectl"
+        assert std.text.join(Kubectl.new(true).words, " ") == "setpriv --pdeathsig TERM env KUBERC=off KUBECTL_KUBERC=false kubectl"
+    }
 }
 
 /// Un proxy cuyo programa es este guion de `sh`.

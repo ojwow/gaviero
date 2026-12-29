@@ -99,13 +99,13 @@ fn parse_slices(json: str) -> Vec<Slice> fails { ParseError } {
             let to = e.targetRef ?? ApiObject {}
             let addresses: Vec<str> = e.addresses ?? Vec.new()
             let state = e.conditions ?? ApiEndState {}
-            let who = if to.name is .Some(name) { name.clone() } else if addresses.len() > 0 { addresses[0].clone() } else { continue }
+            let who = if to.name.clone() is .Some(name) { name.clone() } else if addresses.len() > 0 { addresses[0].clone() } else { continue }
             // Sin decirlo, lo está.
             ends.push((who, state.ready ?? true))
         }
         let meta = s.metadata ?? ApiMeta {}
         let ports: Vec<ApiSlicePort> = s.ports ?? Vec.new()
-        out.push(Slice { name: meta.name ?? "", ends, has_ports: ports.any { p => p.port.is_some() } })
+        out.push(Slice { name: meta.name.clone() ?? "", ends, has_ports: ports.any { p => p.port.is_some() } })
     }
     out
 }

@@ -1,0 +1,102 @@
+/// El socket del proxy donde Blood no sabe usar sockets Unix, que es en Windows. Las respuestas las sigue leyendo
+/// `http.HttpStream`: solo cambia de dónde salen los bytes, que entran por `http.Tls`, el sitio que deja para poner otros.
+/// Aquí no hay cifrado ni hace falta: no salen de este PC, igual que en Linux.
+namespace gaviero
+
+/// Lo que se le pide al sistema. Los sockets son sus números, sin pasar por `std.os.Fd`.
+shareable service SystemSocket {
+    fn open(path: str) -> u64 fails { std.os.Errno };
+    /// Si se puede leer o, con `to_write`, escribir antes de `limit_ms`.
+    fn wait(sock: u64, to_write: bool, limit_ms: i32) -> bool fails { std.os.Errno };
+    fn send(sock: u64, data: [u8]) -> u64 fails { std.os.Errno };
+    /// Vacío si el otro lado ha terminado.
+    fn recv(sock: u64, max: u64) -> Vec<u8> fails { std.os.Errno };
+    fn close(sock: u64);
+}
+
+/// Lo que se espera de una vez, para ver si han cancelado la tarea.
+const SLICE_NS: u64 = 50_000_000
+const MAX_CHUNK: u64 = 65_536
+
+fn stream_error(move kind: http.RequestError) -> http.ClientError { http.ClientError.Request { method: .Get, url: "", kind } }
+
+/// `false` si pasa `timeout_ns` sin que se pueda.
+fn wait_socket(sock: u64, to_write: bool, timeout_ns: Option<u64>) -> bool needs { SystemSocket } fails { http.ClientError } {
+    let deadline = if timeout_ns is .Some(ns) { std.u64.saturating_add(std.perf.now_ns(), ns) } else { std.u64.MAX }
+    loop {
+        if std.tasks.scope_cancelled() { fail stream_error(.Cancelled) }
+        let now = std.perf.now_ns()
+        let left = if now >= deadline { 0 } else { std.num.min(deadline - now, SLICE_NS) }
+        let ready = try { SystemSocket.wait(sock, to_write, ((left + 999_999) / 1_000_000).to_i32())? } catch { e => fail stream_error(.Transport { detail: "$e" }) }
+        if ready { return true }
+        if left == 0 { return false }
+    }
+}
+
+/// `http.Tls` sobre un `SystemSocket` ya abierto, que es suyo desde `connect_start`.
+layer DirectStream: http.Tls needs { SystemSocket } {
+    let cap: http.TlsMintCap = http.TlsIssuer.next()
+
+    fn connect(sock: u64, _config: http.TlsConnectConfig) -> http.TlsOpened fails { http.ClientError } {
+        http.TlsOpened { stream: http.TlsStream.mint(cap, (sock >> 32).to_u32(), (sock & 0xffff_ffff).to_u32()), alpn: .None }
+    }
+    fn connect_start(sock: u64, _config: http.TlsConnectConfig) -> http.TlsStream fails { http.ClientError } {
+        http.TlsStream.mint(cap, (sock >> 32).to_u32(), (sock & 0xffff_ffff).to_u32())
+    }
+    fn handshake_within(_s: http.TlsStream, _timeout_ns: Option<u64>) -> Option<http.TlsAlpn> fails { http.ClientError } { .Some(.None) }
+    fn read_within(s: http.TlsStream, max_bytes: u64, timeout_ns: Option<u64>) -> Option<Vec<u8>> fails { http.ClientError } {
+        let sock = socket_of(http.TlsStream.parts(cap, s))?
+        if max_bytes == 0 { return .Some(Vec.new()) }
+        if !wait_socket(sock, false, timeout_ns)? { return .None }
+        try { .Some(SystemSocket.recv(sock, std.num.min(max_bytes, MAX_CHUNK))?) } catch { e => fail stream_error(.Transport { detail: "$e" }) }
+    }
+    fn write_some_within(s: http.TlsStream, data: [u8], timeout_ns: Option<u64>) -> Option<u64> fails { http.ClientError } {
+        let sock = socket_of(http.TlsStream.parts(cap, s))?
+        if data.len == 0 { return .Some(0) }
+        if !wait_socket(sock, true, timeout_ns)? { return .None }
+        try { .Some(SystemSocket.send(sock, data[0..std.num.min(data.len, MAX_CHUNK)])?) } catch { e => fail stream_error(.Transport { detail: "$e" }) }
+    }
+    /// El de `API`, el único al que se le pregunta.
+    fn peer_info(_s: http.TlsStream) -> http.TlsPeerInfo fails { http.ClientError } { http.TlsPeerInfo { server_name: "localhost", alpn: .None } }
+    fn close(move s: http.TlsStream) {
+        if http.TlsStream.unpack(cap, move s) is .Some(parts) { SystemSocket.close((parts.0.to_u64() << 32) | parts.1.to_u64()) }
+    }
+}
+
+fn socket_of(parts: Option<(u32, u32)>) -> u64 fails { http.ClientError } {
+    let .Some((high, low)) = parts else { fail stream_error(.Transport { detail: "ese socket no es de aquí" }) }
+    (high.to_u64() << 32) | low.to_u64()
+}
+
+/// Empieza una petición por un `SystemSocket`. La dirección va con `https` porque `open_tls` no admite otra; en la
+/// cabecera `Host` no se nota.
+fn open_direct(path: str, ask: http.ClientRequest, config: http.StreamConfig) -> http.HttpStream
+    needs { SystemSocket, http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { http.ClientError }
+{
+    let sock = try { SystemSocket.open(path)? } catch { e => fail stream_error(.Connect { detail: "$e" }) }
+    let stream = try http.Tls.connect_start(sock, http.TlsConnectConfig { server_name: "localhost", alpn_h2: false })
+    match move stream {
+        .Ok(opened) => http.HttpStream.open_tls(move opened, http.ClientRequest { url: "https${ask.url["http".len..ask.url.len]}", ..ask.clone() }, config)?,
+        .Err(e) => {
+            SystemSocket.close(sock)
+            fail e
+        },
+    }
+}
+
+/// Empieza una petición por el socket Unix `path`.
+fn open_stream(path: str, ask: http.ClientRequest, config: http.StreamConfig) -> http.HttpStream
+    needs { SystemSocket, http.Tls, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { http.ClientError }
+{
+    if on_windows() { return open_direct(path, ask, config)? }
+    let fd = try { std.sys.Unix.connect(path)? } catch { e => fail stream_error(.Connect { detail: "$e" }) }
+    http.HttpStream.open_fd(move fd, ask, config)?
+}
+
+/// Si el socket sigue ahí y nadie escucha en él.
+fn is_dead_socket(path: str) -> bool needs { SystemSocket, std.sys.Unix, std.sys.Net } {
+    if on_windows() { return try { SystemSocket.close(SystemSocket.open(path)?); false } catch { std.os.Errno { code } => code == std.os.ECONNREFUSED } }
+    try { std.sys.Net.close_quiet(std.sys.Unix.connect(path)?); false } catch {
+        std.sys.IoError { kind, .. } => kind == std.sys.IoKind.Other { code: std.os.ECONNREFUSED }
+    }
+}

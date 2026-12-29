@@ -7,9 +7,9 @@
 # It never uses sudo or installs system packages: it says which ones are missing and how to get them.
 set -euo pipefail
 
-BLOOD_VERSION=0.0.19
-BLOOD_URL=https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-linux-x86_64.tar.gz
-BLOOD_SHA256=1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+BLOOD_VERSION=0.0.26
+BLOOD_URL=https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz
+BLOOD_SHA256=48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
 WGPU_VERSION=v29.0.0.0
 WGPU_URL=https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.0.0/wgpu-linux-x86_64-release.zip
 WGPU_SHA256=cf614af80f23c6364a13f6569e7ae4ca7367ebf6062e3d3d6e80e205264636b4
@@ -38,7 +38,7 @@ compiler_sum=$HOME/.local/share/gaviero/compilador
 # El código está en carpetas y aquí solo quedan estos dos. Si se descomprime una versión encima de una anterior
 # quedan más archivos sueltos, y Blood compila todo lo que hay en la carpeta.
 root_sources=(main.blood package.blood)
-code_dirs=(angio app changes cluster differential heartbeat logs look operators workloads)
+code_dirs=(angio app changes cluster differential heartbeat logs look operators system workloads)
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*"; }
@@ -346,7 +346,7 @@ check_tools() {
     elif exists "$blood_dir"; then
         die "$blood_dir exists, but it is not a working Blood $BLOOD_VERSION. Leaving it alone: move it elsewhere and run ./install.sh again"
     else
-        say "Blood $BLOOD_VERSION: will be downloaded (120 MB) to ~/.blood"
+        say "Blood $BLOOD_VERSION: will be downloaded (145 MB) to ~/.blood"
     fi
     if wgpu_ready; then
         say "wgpu-native $WGPU_VERSION: already there."

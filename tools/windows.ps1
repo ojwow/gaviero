@@ -1,0 +1,182 @@
+# Compila Gaviero en Windows y lo prueba con el kubectl de verdad y el clúster inventado. Nunca llega a otro clúster.
+#   pwsh -File tools/windows.ps1
+# Deja en build/windows el programa, las capturas y lo que ha dicho cada paso. Sigue aunque falle uno, para enseñarlos
+# todos, y acaba con error si ha fallado alguno. Necesita Visual Studio con C++, Clang, git, Python y kubectl.
+$ErrorActionPreference = 'Stop'
+$env:PYTHONUTF8 = '1'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Set-Location (Split-Path $PSScriptRoot)
+$version = (Select-String -Path install.sh -Pattern '^BLOOD_VERSION=(.+)$').Matches[0].Groups[1].Value
+$sha = '99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb'
+$out = Join-Path (Get-Location) 'build\windows'
+Remove-Item -Recurse -Force $out -ErrorAction Ignore
+New-Item -ItemType Directory -Force $out | Out-Null
+$work = Join-Path ([IO.Path]::GetTempPath()) "gaviero-prueba-$PID"
+New-Item -ItemType Directory -Force $work | Out-Null
+$failed = @()
+$started = @()
+
+function Step([string]$name, [scriptblock]$body) {
+    Write-Host "== $name"
+    try { & $body; Write-Host "   bien" }
+    catch { $script:failed += $name; Write-Host "   FALLO: $_"; "$name`: $_" | Add-Content "$out\fallos.txt" }
+}
+
+function Expect([bool]$ok, [string]$why) { if (-not $ok) { throw $why } }
+
+# Una orden con lo que diga en build/windows/NOMBRE.txt y, si falla, también aquí.
+function Run([string]$name, [string]$program, [string[]]$arguments, [int]$seconds = 900) {
+    $p = Start-Process $program -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput "$out\$name.txt" -RedirectStandardError "$out\$name-err.txt"
+    $null = $p.Handle # sin esto, ExitCode sale vacío
+    if (-not $p.WaitForExit($seconds * 1000)) { $p.Kill($true); throw "$name no acaba en $seconds s" }
+    if ($p.ExitCode -ne 0) {
+        Get-Content "$out\$name.txt", "$out\$name-err.txt" -Tail 60 | Out-Host
+        throw "$name acaba con $($p.ExitCode)"
+    }
+}
+
+function Start-Kept([string]$name, [string]$program, [string[]]$arguments) {
+    $options = @{ FilePath = $program; PassThru = $true; RedirectStandardOutput = "$out\$name.txt"; RedirectStandardError = "$out\$name-err.txt" }
+    if ($arguments) { $options.ArgumentList = $arguments }
+    $p = Start-Process @options
+    $null = $p.Handle
+    $script:started += $p
+    $p
+}
+
+function Wait-Line([string]$file, [string]$pattern, [int]$seconds = 30) {
+    for ($i = 0; $i -lt $seconds * 10; $i++) {
+        $found = Select-String -Path $file -Pattern $pattern -ErrorAction Ignore | Select-Object -First 1
+        if ($found) { return $found.Matches[0] }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "no sale «$pattern» en $(Split-Path -Leaf $file)"
+}
+
+function Save-Screen([string]$name) {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $picture = [Drawing.Bitmap]::new($area.Width, $area.Height)
+    $paint = [Drawing.Graphics]::FromImage($picture)
+    $paint.CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+    $picture.Save("$out\$name.png")
+    $paint.Dispose(); $picture.Dispose()
+}
+
+# Los kubectl que ha arrancado un proceso.
+function Get-Kubectl([int]$parent) { @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$parent" | Where-Object Name -eq 'kubectl.exe') }
+
+Step 'herramientas' {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+    Enter-VsDevShell -VsInstallPath $vs -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+    # El Clang de LLVM, delante del que trae Visual Studio.
+    $env:PATH = "$env:ProgramFiles\LLVM\bin;$env:PATH"
+    $script:zip = "$work\blood.zip"
+    curl.exe -fsSL --retry 3 -o $zip "https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-windows-x86_64.zip"
+    Expect ($LASTEXITCODE -eq 0) 'no se puede descargar Blood'
+    Expect ((Get-FileHash $zip -Algorithm SHA256).Hash -eq $sha) 'el archivo de Blood no es el esperado'
+    Expand-Archive $zip "$work\blood"
+    $script:blood = (Get-ChildItem "$work\blood" -Recurse -Filter blood.exe | Select-Object -First 1).FullName
+    & { & $blood --version; clang --version; lld-link --version; kubectl version --client; python --version; [Environment]::OSVersion.VersionString } 2>&1 |
+        Tee-Object "$out\versiones.txt" | Out-Host
+}
+
+Step 'dependencias' { Run 'fetch' $blood @('pkg', 'fetch') }
+Step 'compilar la prueba de la conexión' { Run 'build-probe' $blood @('build', 'gaviero.probe.main', '-o', "$work\probe.exe") }
+Step 'compilar Gaviero' {
+    New-Item -ItemType Directory -Force "$out\gaviero\fonts" | Out-Null
+    Run 'build' $blood @('build', '--release', 'gaviero.main', '-o', "$out\gaviero\gaviero.exe")
+    Copy-Item assets\fonts\* "$out\gaviero\fonts"
+    Get-Item "$out\gaviero\gaviero.exe" | Select-Object Name, Length | Out-Host
+}
+
+# El clúster inventado, un kubeconfig que solo lleva a él y unas preferencias que, si se usan, quitan el filtro del proxy.
+Step 'clúster inventado' {
+    $null = Start-Kept 'cluster' 'python' @('tools/fake_cluster.py', '--log', "$out\peticiones.txt")
+    $script:port = (Wait-Line "$out\cluster.txt" 'Starting to serve on 127\.0\.0\.1:(\d+)').Groups[1].Value
+    @"
+apiVersion: v1
+kind: Config
+current-context: demo
+clusters: [{name: c, cluster: {server: "http://127.0.0.1:$port"}}]
+users: [{name: u, user: {token: t}}]
+contexts: [{name: demo, context: {cluster: c, user: u}}]
+"@ | Set-Content "$work\config"
+    @"
+apiVersion: kubectl.config.k8s.io/v1beta1
+kind: Preference
+defaults:
+  - {command: proxy, options: [{name: disable-filter, default: "true"}]}
+  - {command: get, options: [{name: output, default: yaml}]}
+"@ | Set-Content "$work\kuberc"
+    $env:KUBECONFIG = "$work\config"
+    $env:KUBERC = "$work\kuberc"
+    kubectl get nodes 2>&1 | Out-Host
+}
+
+Step 'la conexión privada trae lo mismo que en Linux' {
+    Run 'probe' "$work\probe.exe" @('--una-vez') 120
+    $said = Get-Content "$out\probe-err.txt"
+    foreach ($line in 'deploys 15', 'lista StatefulSets 4 redis', 'lista DaemonSets 2', 'lista CronJobs 6 facturas', 'eventos x58',
+        'versiones Deployment pagos-api 14:4 13:2 12:0', 'namespace default',
+        'lista Helm  cert-manager:3:deployed kafka:3:failed informes:2:pending-upgrade grafana:6:deployed pagos:14:deployed') {
+        Expect ($said -contains $line) "falta la línea «$line»"
+    }
+    $odd = Select-String -Path "$out\peticiones.txt" -Pattern '^GET ' -NotMatch
+    Expect (-not $odd) 'hay peticiones que no son GET'
+}
+
+Step 'el proxy no abre puertos, tiene el filtro y muere con Gaviero' {
+    $p = Start-Kept 'hold' "$work\probe.exe" @('--hold')
+    $socket = (Wait-Line "$out\hold-err.txt" '^base (.+)$').Groups[1].Value.Trim()
+    $null = Wait-Line "$out\hold-err.txt" '^listo'
+    $children = Get-Kubectl $p.Id
+    $children | Select-Object ProcessId, CommandLine | Format-List | Out-File "$out\kubectl.txt" -Width 4000
+    Expect ($children.Count -eq 1) "hay $($children.Count) kubectl"
+    $proxy = $children[0].ProcessId
+    $open = Get-NetTCPConnection -OwningProcess $proxy -State Listen -ErrorAction Ignore
+    Expect (-not $open) "kubectl abre el puerto $($open.LocalPort)"
+    (Get-Acl (Split-Path $socket)).Access | Select-Object IdentityReference, FileSystemRights | Out-File "$out\permisos.txt"
+    foreach ($try in @('/api/v1/nodes', '200'), @('/api/v1/secrets', '403'), @('/api/v1/namespaces/tienda/secrets', '403'), @('/api/v1/namespaces/tienda/configmaps', '403')) {
+        $code = curl.exe --unix-socket $socket --path-as-is -s -o NUL -w '%{http_code}' "http://localhost$($try[0])"
+        Write-Host "   $($try[0]): $code"
+        Expect ($code -eq $try[1]) "$($try[0]) contesta $code y no $($try[1])"
+    }
+    Stop-Process -Id $p.Id -Force
+    Start-Sleep -Seconds 2
+    Expect (-not (Get-Process -Id $proxy -ErrorAction Ignore)) 'kubectl sigue vivo después de matar a Gaviero'
+}
+
+Step 'la ventana se abre con datos' {
+    $app = Start-Kept 'gaviero' "$out\gaviero\gaviero.exe"
+    for ($i = 0; $i -lt 100 -and $app.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 100; $app.Refresh() }
+    Start-Sleep -Seconds 5
+    $app.Refresh()
+    Save-Screen 'ventana'
+    Expect (-not $app.HasExited) "Gaviero se ha cerrado con $($app.ExitCode)"
+    Expect ($app.MainWindowHandle -ne 0) 'no hay ventana'
+    Write-Host "   ventana: $($app.MainWindowTitle), $([int]($app.WorkingSet64 / 1MB)) MB"
+    $keys = New-Object -ComObject WScript.Shell
+    $null = $keys.AppActivate($app.Id)
+    Start-Sleep -Milliseconds 500
+    $keys.SendKeys('^k'); Start-Sleep -Milliseconds 700
+    $keys.SendKeys('pagos-api'); Start-Sleep -Milliseconds 700
+    Save-Screen 'buscador'
+    $keys.SendKeys('{ENTER}'); Start-Sleep -Seconds 3
+    Save-Screen 'mapa'
+    $proxy = Get-Kubectl $app.Id
+    Expect ($proxy.Count -eq 1) "hay $($proxy.Count) kubectl"
+    $null = $app.CloseMainWindow()
+    Expect ($app.WaitForExit(10000)) 'no se cierra'
+    Start-Sleep -Seconds 1
+    Expect (-not (Get-Process -Id $proxy[0].ProcessId -ErrorAction Ignore)) 'kubectl sigue vivo después de cerrar'
+    Get-ChildItem $env:LOCALAPPDATA -Filter 'gaviero*' -Recurse -Depth 1 | Select-Object FullName, Length | Out-File "$out\archivos.txt" -Width 300
+    Expect (-not (Get-ChildItem $env:LOCALAPPDATA -Filter 'gaviero-*')) 'queda la carpeta del socket'
+}
+
+foreach ($p in $started) { if (-not $p.HasExited) { $p.Kill($true) } }
+Remove-Item -Recurse -Force $work -ErrorAction Ignore
+if ($failed) { Write-Host "`nHan fallado: $($failed -join '; ')"; exit 1 }
+Write-Host "`nTodo bien"

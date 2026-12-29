@@ -68,8 +68,9 @@ fn draw_trace(s: State, mut v: ui.View<Msg>, t: Theme, b: Beat, stamp: u64, w: f
         if column is .Some(c) {
             let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(c.to_f32(), 0.0, 1.0, h), fill: t.muted })
         }
-        v.memo("drawn", stamp) { mut v =>
+        if v.begin_memo("drawn", stamp) is .Some(g) {
             if std.text.byte(b.key, 0) == 'J' { draw_runs(s, mut v, t, b, w, h, axis) } else { draw_line(s, mut v, t, b, w, h, axis) }
+            v.end_memo(move g)
         }
         v.decorative()
     }

@@ -657,8 +657,9 @@ fn draw_value(
             draw_two(mut v, t, "then", value, detail, room, if value == tr(s.lang, .GapNoData) { t.muted } else { ink }, .Right)
         } else if s.workload_of(x) is .Some(w) && b.detail == "" {
             // Contar las caídas que hay a la vista cuesta como el trazo, y solo cambia con él.
-            v.memo("calm", mixed([stamp, w.ready.to_u64(), w.desired.to_u64(), if b.stale { 1 } else { 0 }])) { mut v =>
+            if v.begin_memo("calm", mixed([stamp, w.ready.to_u64(), w.desired.to_u64(), if b.stale { 1 } else { 0 }])) is .Some(g) {
                 draw_two(mut v, t, "now", b.value, calm_word(s.lang, dips(s.history.columns(b.key, axis, s.now()))), room, ink, .Right)
+                v.end_memo(move g)
             }
         } else {
             draw_two(mut v, t, "now", b.value, b.detail, room, ink, .Right)

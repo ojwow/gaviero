@@ -40,9 +40,9 @@ fn to_csv(c: ApiCsv) -> Csv {
     let meta = c.metadata ?? ApiMarks {}
     let spec = c.spec ?? ApiCsvSpec {}
     let status = c.status ?? ApiCsvStatus {}
-    let provider = spec.provider ?? ApiNamed {}
+    let provider = spec.provider.clone() ?? ApiNamed {}
     let owned: Vec<CrdRef> = Vec.new()
-    let crds = spec.customresourcedefinitions ?? ApiOwnedCrds {}
+    let crds = spec.customresourcedefinitions.clone() ?? ApiOwnedCrds {}
     for o in crds.owned ?? Vec.new() { if to_crd_ref(o.name ?? "", o.version ?? "", o.kind ?? "") is .Some(r) { owned.push(r) } }
     let pods: Vec<Vec<Label>> = Vec.new()
     let install = c.install()
@@ -50,15 +50,15 @@ fn to_csv(c: ApiCsv) -> Csv {
     let name = tidy(meta.name)
     let title = tidy(spec.displayName)
     Csv {
-        r#namespace: meta.r#namespace ?? "", copied_from: mark(meta.labels, "olm.copiedFrom"), title: if title == "" { name.clone() } else { title }, name,
+        r#namespace: meta.r#namespace.clone() ?? "", copied_from: mark(meta.labels, "olm.copiedFrom"), title: if title == "" { name.clone() } else { title }, name,
         version: tidy(spec.version), replaces: tidy(spec.replaces), provider: tidy(provider.name), phase: tidy(status.phase), reason: tidy(status.reason),
-        message: tidy(status.message), web: to_links(spec.links ?? Vec.new()), owned, pods,
+        message: tidy(status.message), web: to_links(spec.links.clone() ?? Vec.new()), owned, pods,
     }
 }
 
 fn ApiCsv.install(c: ApiCsv) -> Vec<ApiCsvDeployment> {
     let spec = c.spec ?? ApiCsvSpec {}
-    let install = spec.install ?? ApiCsvInstall {}
+    let install = spec.install.clone() ?? ApiCsvInstall {}
     let inner = install.spec ?? ApiCsvInstallSpec {}
     inner.deployments ?? Vec.new()
 }
@@ -163,15 +163,15 @@ fn parse_extensions(json: str) -> Vec<Extension> fails { ParseError } {
 fn to_extension(e: ApiExtension) -> Extension {
     let meta = e.metadata ?? ApiMarks {}
     let spec = e.spec ?? ApiExtensionSpec {}
-    let source = spec.source ?? ApiExtensionSource {}
+    let source = spec.source.clone() ?? ApiExtensionSource {}
     let catalog = source.catalog ?? ApiCatalog {}
     let status = e.status ?? ApiExtensionStatus {}
-    let install = status.install ?? ApiExtensionInstall {}
+    let install = status.install.clone() ?? ApiExtensionInstall {}
     let bundle = install.bundle ?? ApiBundle {}
-    let conditions = status.conditions ?? Vec.new()
+    let conditions = status.conditions.clone() ?? Vec.new()
     let installed = conditions.any { c => (c.kind ?? "") == "Installed" && is_true(c) }
     let out = Extension {
-        name: tidy(meta.name), r#namespace: spec.r#namespace ?? "", package: tidy(catalog.packageName), bundle: tidy(bundle.name), version: tidy(bundle.version),
+        name: tidy(meta.name), r#namespace: spec.r#namespace.clone() ?? "", package: tidy(catalog.packageName), bundle: tidy(bundle.name), version: tidy(bundle.version),
         reason: "", message: "", installed, health: if installed { .Healthy } else { .Rolling },
     }
     let going = conditions.find { c => (c.kind ?? "") == "Progressing" }
@@ -254,11 +254,11 @@ fn parse_crds(json: str) -> Vec<CrdRow> fails { ParseError } {
 
 fn to_crd(c: ApiCrd) -> Option<CrdRow> {
     let spec = c.spec ?? ApiCrdSpec {}
-    let names = spec.names ?? ApiCrdNames {}
+    let names = spec.names.clone() ?? ApiCrdNames {}
     let versions: Vec<str> = Vec.new()
     let version = ""
     let columns: Vec<CrdColumn> = Vec.new()
-    for v in spec.versions ?? Vec.new() {
+    for v in spec.versions.clone() ?? Vec.new() {
         if !(v.served ?? false) { continue }
         let name = (v.name ?? "").clone()
         versions.push(name.clone())
@@ -270,14 +270,14 @@ fn to_crd(c: ApiCrd) -> Option<CrdRow> {
             for x in all { if x.wide { columns.push(x.clone()) } }
         }
     }
-    let (group, plural) = (spec.group ?? "", names.plural ?? "")
+    let (group, plural) = (spec.group.clone() ?? "", names.plural ?? "")
     if version == "" || group == "" || plural == "" { return .None }
-    let conversion = spec.conversion ?? ApiConversion {}
+    let conversion = spec.conversion.clone() ?? ApiConversion {}
     let hook = conversion.webhook ?? ApiWebhook {}
     let client = hook.clientConfig ?? ApiWebhookClient {}
     let converter = if client.service is .Some(s) { "${tidy(s.r#namespace)}/${tidy(s.name)}" } else { "" }
     .Some(CrdRow {
-        name: "$plural.$group", group, plural, kind: tidy(names.kind), namespaced: (spec.scope ?? "") != "Cluster", versions, version, columns, converter,
+        name: "$plural.$group", group, plural, kind: tidy(names.kind), namespaced: (spec.scope.clone() ?? "") != "Cluster", versions, version, columns, converter,
         mark: to_mark(c.metadata ?? ApiMarks {}),
     })
 }
@@ -418,17 +418,17 @@ fn parse_fronts(json: str) -> Vec<Front> fails { ParseError } {
     for item in body.items.all {
         let meta = item.metadata ?? ApiMarks {}
         let spec = item.spec ?? ApiDoorSpec {}
-        let rest = (spec.defaultBackend ?? ApiBackend {}).service ?? ApiServiceRef {}
+        let rest = (spec.defaultBackend.clone() ?? ApiBackend {}).service ?? ApiServiceRef {}
         add_front(mut out, Front { kind: "Ingress", name: tidy(meta.name), url: "", service: rest.name ?? "" })
-        for rule in spec.rules ?? Vec.new() {
+        for rule in spec.rules.clone() ?? Vec.new() {
             let host = rule.host ?? ""
             let vague = host == "" || host.contains("*")
             let safe = (spec.tls ?? Vec.new()).any { t => covers(t, host) }
             let scheme = if safe { "https" } else { "http" }
             let http = rule.http ?? ApiDoorPaths {}
-            for p in http.paths ?? Vec.new() {
+            for p in http.paths.clone() ?? Vec.new() {
                 let backend = p.backend ?? ApiBackend {}
-                let service = backend.service ?? ApiServiceRef {}
+                let service = backend.service.clone() ?? ApiServiceRef {}
                 let url = if vague { "" } else { "$scheme://$host${plain_start(p.path ?? "/")}" }
                 add_front(mut out, Front { kind: "Ingress", name: tidy(meta.name), url, service: service.name ?? "" })
             }
@@ -443,11 +443,11 @@ fn parse_routes(json: str) -> Vec<Front> fails { ParseError } {
     for item in body.items.all {
         let meta = item.metadata ?? ApiMarks {}
         let spec = item.spec ?? ApiRouteSpec {}
-        let host = spec.host ?? ""
+        let host = spec.host.clone() ?? ""
         if host == "" { continue }
-        let to = spec.to ?? ApiNamed {}
+        let to = spec.to.clone() ?? ApiNamed {}
         let scheme = if spec.tls.is_some() { "https" } else { "http" }
-        add_front(mut out, Front { kind: "Route", name: tidy(meta.name), url: "$scheme://$host${plain_start(spec.path ?? "/")}", service: to.name ?? "" })
+        add_front(mut out, Front { kind: "Route", name: tidy(meta.name), url: "$scheme://$host${plain_start(spec.path.clone() ?? "/")}", service: to.name ?? "" })
     }
     out
 }
@@ -528,9 +528,9 @@ fn parse_marked(kind: Kind, json: str) -> Vec<Marked> fails { ParseError } {
     for item in body.items.all {
         let meta = item.metadata ?? ApiMarks {}
         let mark = to_mark(meta)
-        let owners: Vec<OwnerRef> = [to_owner(o) for o in meta.ownerReferences ?? Vec.new()]
+        let owners: Vec<OwnerRef> = [to_owner(o) for o in meta.ownerReferences.clone() ?? Vec.new()]
         if mark.release == "" && mark.extension == "" && owners.len() == 0 { continue }
-        out.push(Marked { kind, r#namespace: meta.r#namespace ?? "", name: tidy(meta.name), mark, owners, pod_labels: template_labels(item.spec) })
+        out.push(Marked { kind, r#namespace: meta.r#namespace.clone() ?? "", name: tidy(meta.name), mark, owners, pod_labels: template_labels(item.spec) })
     }
     out
 }
@@ -585,7 +585,7 @@ fn shared_crds(rows: Vec<OperatorRow>) -> Vec<str> {
 
 fn template_labels(spec: Option<ApiPodOwner>) -> Vec<Label> {
     let owner = spec ?? ApiPodOwner {}
-    let template = owner.template ?? ApiPodTemplate {}
+    let template = owner.template.clone() ?? ApiPodTemplate {}
     let meta = template.metadata ?? ApiMarks {}
     to_labels(meta.labels)
 }

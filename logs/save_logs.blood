@@ -8,6 +8,10 @@ const NAME_MAX: u64 = 200
 
 /// La carpeta de descargas del escritorio, que en cada idioma se llama de una forma; si no hay, la personal.
 fn downloads_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    if on_windows() {
+        let home = std.sys.home_dir() ?? ""
+        return if is_dir("$home/Downloads") { "$home/Downloads" } else { home }
+    }
     let home = std.sys.Env.var("HOME") ?? ""
     let given = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
     let config = if given.starts_with("/") { given } else { "$home/.config" }

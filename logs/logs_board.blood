@@ -173,7 +173,7 @@ fn LogSource.finish(mut s: LogSource, c: LogContainer) -> Vec<LogNote> {
 /// Lo mismo cuando se pide el intento anterior, que se lee una vez entero. Si mientras empieza otro, ya no es ese.
 fn LogSource.follow_previous(mut s: LogSource, c: LogContainer, now_ns: u64) -> Vec<LogNote> {
     if !(s.state is .Read | .Cut | .Denied | .Failed(_)) { return Vec.new() }
-    let (why, code) = c.last ?? ("", 0)
+    let (why, code) = c.last.clone() ?? ("", 0)
     if c.restarts != s.restarts {
         s.state = SourceState.Ended(why, code)
         return [LogNote.Missed(1)]
