@@ -1,7 +1,8 @@
 # Compila Gaviero en Windows y lo prueba con el kubectl de verdad y el clúster inventado. Nunca llega a otro clúster.
-#   pwsh -File tools/windows.ps1
-# Deja en build/windows el programa, las capturas y lo que ha dicho cada paso. Sigue aunque falle uno, para enseñarlos
+#   pwsh -File tools/windows.ps1 0.3.0
+# Deja en build/windows el paquete de esa versión, las capturas y lo que ha dicho cada paso. Sigue aunque falle uno, para enseñarlos
 # todos, y acaba con error si ha fallado alguno. Necesita Visual Studio con C++, Clang, git, Python y kubectl.
+param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Number)
 $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -22,7 +23,7 @@ function Step([string]$name, [scriptblock]$body) {
     catch { $script:failed += $name; Write-Host "   FALLO: $_"; "$name`: $_" | Add-Content "$out\fallos.txt" }
 }
 
-function Expect([bool]$ok, [string]$why) { if (-not $ok) { throw $why } }
+function Expect($ok, [string]$why) { if (-not $ok) { throw $why } }
 
 # Una orden con lo que diga en build/windows/NOMBRE.txt y, si falla, también aquí.
 function Run([string]$name, [string]$program, [string[]]$arguments, [int]$seconds = 900) {
@@ -77,7 +78,7 @@ function Show-File([string]$name, [int]$lines = 40) {
 
 Step 'herramientas' {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    $script:vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
     Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
     Enter-VsDevShell -VsInstallPath $vs -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
     # El Clang de LLVM, delante del que trae Visual Studio.
@@ -94,11 +95,64 @@ Step 'herramientas' {
 
 Step 'dependencias' { Run 'fetch' $blood @('pkg', 'fetch') }
 Step 'compilar la prueba de la conexión' { Run 'build-probe' $blood @('build', 'gaviero.probe.main', '-o', "$work\probe.exe") }
-Step 'compilar Gaviero' {
-    New-Item -ItemType Directory -Force "$out\gaviero\fonts" | Out-Null
-    Run 'build' $blood @('build', '--release', 'gaviero.main', '-o', "$out\gaviero\gaviero.exe")
-    Copy-Item assets\fonts\* "$out\gaviero\fonts"
-    Get-Item "$out\gaviero\gaviero.exe" | Select-Object Name, Length | Out-Host
+Step 'compilar Gaviero' { Run 'build' $blood @('build', '--release', 'gaviero.main', '-o', "$work\gaviero.exe") }
+
+# Pone el icono dentro del programa: el grupo 1, que es el que buscan Windows y `ui`.
+Step 'icono' {
+    Add-Type -Namespace Gaviero -Name Resources -MemberDefinition @'
+[DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] public static extern System.IntPtr BeginUpdateResourceW(string file, bool clean);
+[DllImport("kernel32", SetLastError = true)] public static extern bool UpdateResourceW(System.IntPtr update, System.IntPtr type, System.IntPtr name, ushort language, byte[] data, uint size);
+[DllImport("kernel32", SetLastError = true)] public static extern bool EndUpdateResourceW(System.IntPtr update, bool discard);
+'@
+    $ico = [IO.File]::ReadAllBytes((Resolve-Path desktop\gaviero.ico))
+    $count = [BitConverter]::ToUInt16($ico, 4)
+    $group = [Collections.Generic.List[byte]]::new([byte[]]$ico[0..5])
+    $update = [Gaviero.Resources]::BeginUpdateResourceW("$work\gaviero.exe", $false)
+    Expect ($update -ne [IntPtr]::Zero) 'no se puede abrir el programa para cambiarlo'
+    for ($i = 0; $i -lt $count; $i++) {
+        $entry = 6 + 16 * $i
+        $size = [BitConverter]::ToUInt32($ico, $entry + 8)
+        $from = [BitConverter]::ToUInt32($ico, $entry + 12)
+        $image = [byte[]]$ico[$from..($from + $size - 1)]
+        # RT_ICON
+        Expect ([Gaviero.Resources]::UpdateResourceW($update, [IntPtr]3, [IntPtr]($i + 1), 0, $image, $size)) "no entra la imagen $i"
+        $group.AddRange([byte[]]$ico[$entry..($entry + 11)])
+        $group.AddRange([BitConverter]::GetBytes([uint16]($i + 1)))
+    }
+    # RT_GROUP_ICON
+    Expect ([Gaviero.Resources]::UpdateResourceW($update, [IntPtr]14, [IntPtr]1, 0, $group.ToArray(), $group.Count)) 'no entra el grupo'
+    Expect ([Gaviero.Resources]::EndUpdateResourceW($update, $false)) 'no se guarda el programa'
+}
+
+Step 'paquete' {
+    $script:package = "gaviero-$Number-windows-x86_64"
+    $dir = "$work\$package"
+    New-Item -ItemType Directory -Force "$dir\fonts", "$dir\licenses" | Out-Null
+    Copy-Item "$work\gaviero.exe", LICENSE $dir
+    Copy-Item packaging\README-windows.md "$dir\README.md"
+    Copy-Item assets\fonts\* "$dir\fonts"
+    (Get-Content NOTICE -Raw).Replace('assets/fonts/', 'fonts/') | Set-Content -NoNewline "$dir\NOTICE"
+    foreach ($file in 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'UNICODE-LICENSE.txt') {
+        Copy-Item (Get-ChildItem "$work\blood" -Recurse -Filter $file | Select-Object -First 1).FullName "$dir\licenses\blood-$file"
+    }
+    # Un Windows recién instalado no trae la biblioteca de Visual C++: si hace falta, va al lado.
+    $needs = dumpbin /nologo /dependents "$dir\gaviero.exe" | Select-String '^\s+(\S+\.dll)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+    Write-Host "   usa $($needs -join ', ')"
+    foreach ($dll in $needs | Where-Object { $_ -match '^(vcruntime|msvcp)' }) {
+        $found = Get-ChildItem "$vs\VC\Redist\MSVC" -Recurse -Filter $dll | Where-Object FullName -match '\\x64\\Microsoft\.VC\d+\.CRT\\' | Select-Object -Last 1
+        Expect $found "no encuentro $dll para el paquete"
+        Copy-Item $found.FullName $dir
+        Write-Host "   añade $dll"
+    }
+    $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes("$dir\gaviero.exe"))
+    foreach ($path in (Get-Location).Path, $work, $env:USERPROFILE) { Expect (-not $text.Contains($path)) "el programa lleva dentro la ruta $path" }
+    Compress-Archive $dir "$out\$package.zip"
+    $hash = (Get-FileHash "$out\$package.zip" -Algorithm SHA256).Hash.ToLower()
+    "$hash  $package.zip`n" | Set-Content -NoNewline "$out\$package.zip.sha256"
+    Write-Host "   $package.zip: $([int]((Get-Item "$out\$package.zip").Length / 1KB)) KB, $hash"
+    # Lo de abajo se prueba con lo que sale del paquete, en una carpeta con espacios y eñes.
+    Expand-Archive "$out\$package.zip" "$work\Mis programas ñ"
+    $script:exe = "$work\Mis programas ñ\$package\gaviero.exe"
 }
 
 # El clúster inventado, un kubeconfig que solo lleva a él y unas preferencias que, si se usan, quitan el filtro del proxy.
@@ -159,7 +213,7 @@ Step 'el proxy no abre puertos, tiene el filtro y muere con Gaviero' {
 }
 
 Step 'la ventana se abre con datos' {
-    $app = Start-Kept 'gaviero' "$out\gaviero\gaviero.exe"
+    $app = Start-Kept 'gaviero' $exe
     for ($i = 0; $i -lt 100 -and $app.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 100; $app.Refresh() }
     Start-Sleep -Seconds 5
     $app.Refresh()
@@ -175,6 +229,19 @@ Step 'la ventana se abre con datos' {
     Save-Screen 'buscador'
     $keys.SendKeys('{ENTER}'); Start-Sleep -Seconds 3
     Save-Screen 'mapa'
+    # Los logs son la única petición que se queda abierta.
+    $keys.SendKeys('^k'); Start-Sleep -Milliseconds 700
+    $keys.SendKeys('Logs'); Start-Sleep -Milliseconds 700
+    $keys.SendKeys('{ENTER}'); Start-Sleep -Seconds 1
+    $keys.SendKeys('carrito'); Start-Sleep -Milliseconds 700
+    $keys.SendKeys('{ENTER}'); Start-Sleep -Seconds 5
+    Save-Screen 'logs'
+    Expect (Select-String -Path "$out\peticiones.txt" -Pattern '/pods/carrito-[^/]+/log\?') 'no se han pedido los logs'
+    $app.Refresh()
+    $before = $app.TotalProcessorTime.TotalSeconds
+    Start-Sleep -Seconds 10
+    $app.Refresh()
+    Write-Host "   quieto en los logs y sin tarjeta gráfica: $([math]::Round(($app.TotalProcessorTime.TotalSeconds - $before) * 10, 1)) % de un núcleo, $([int]($app.WorkingSet64 / 1MB)) MB"
     $proxy = @(Get-Kubectl $app.Id)
     Expect ($proxy.Count -ge 1) 'no hay ningún kubectl'
     $null = $app.CloseMainWindow()

@@ -2,7 +2,7 @@
 
 [Español](README.es.md)
 
-A Linux desktop app to look at your Kubernetes cluster. It opens on **Heartbeat**: how many replicas each workload has had ready, with the broken ones first. Click a workload to see its map (Ingress, Services and pods joined by lines), its heartbeat, its logs and its versions. Click a pod to see why it fails and its events, and open **Differential** to compare it with a healthy one.
+A desktop app for Linux, and in tests for Windows, to look at your Kubernetes cluster. It opens on **Heartbeat**: how many replicas each workload has had ready, with the broken ones first. Click a workload to see its map (Ingress, Services and pods joined by lines), its heartbeat, its logs and its versions. Click a pod to see why it fails and its events, and open **Differential** to compare it with a healthy one.
 
 ![Heartbeat with an invented cluster](docs/heartbeat.png)
 
@@ -46,9 +46,9 @@ Memory is PSS and leaves out video memory. Gaviero is read-only for now, while H
 
 ## Install
 
-You need a 64-bit PC with AVX2 (Intel from 2013 on, or AMD Ryzen), a graphics card with Vulkan, and `kubectl`.
+You need a 64-bit PC with AVX2 (Intel from 2013 on, or AMD Ryzen), a graphics card with Vulkan (on Windows, Direct3D 12), and `kubectl`.
 
-**Compiled:** download `gaviero-VERSION-linux-x86_64.tar.gz` from [Releases](https://github.com/ojwow/gaviero/releases). It needs glibc 2.38 or newer: Ubuntu 24.04, Debian 13, Fedora 39, or a current rolling distribution. In the folder of the download, without `sudo`:
+**Linux, compiled:** download `gaviero-VERSION-linux-x86_64.tar.gz` from [Releases](https://github.com/ojwow/gaviero/releases). It needs glibc 2.38 or newer: Ubuntu 24.04, Debian 13, Fedora 39, or a current rolling distribution. In the folder of the download, without `sudo`:
 
 ```sh
 tar xzf gaviero-*-linux-x86_64.tar.gz
@@ -56,11 +56,11 @@ cd gaviero-*-linux-x86_64
 ./install.sh
 ```
 
-**From the source code:** the same `./install.sh`, in this folder. It downloads what it needs (about 165 MB) and compiles.
+**Linux, from the source code:** the same `./install.sh`, in this folder. It downloads what it needs (about 165 MB) and compiles.
 
 Either way, if a package is missing it gives you the exact command to install it, and Gaviero ends up in the applications menu and in `~/.local/bin/gaviero`. `./install.sh --check` only checks.
 
-Linux only for now. Blood's support for Windows is still experimental.
+**Windows (experimental):** download `gaviero-VERSION-windows-x86_64.zip` from the same page, unzip it and open `gaviero.exe`. It needs Windows 10 or 11, AVX2 and `kubectl` in your `PATH`. The program is not signed, so Windows shows a warning the first time. So far it has only been tested on GitHub's Windows machines, with an invented cluster.
 
 ## Try it with an invented cluster
 

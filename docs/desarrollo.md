@@ -220,7 +220,7 @@ Con 500 cargas y 3.000 pods inventados, mide cuánto tardan los primeros datos, 
 ## 9. Publicar una versión
 
 ```sh
-tools/package.sh 0.2.0
+tools/package.sh 0.3.0
 GAVIERO_BIN=RUTA/bin/gaviero tools/test_app.sh
 ```
 
@@ -230,11 +230,11 @@ La glibc mínima es la del sistema donde se compila; el script dice cuál ha sal
 
 ## 10. Windows
 
-En pruebas: aún no se publica. Lo propio de cada sistema está en la carpeta `system`.
+Experimental. Lo propio de cada sistema está en la carpeta `system`.
 
 - Blood no sabe usar sockets Unix en Windows. `windows.blood` llama a las funciones de Windows y `direct_socket.blood` se las da a `http.HttpStream` como si fueran su TLS. No hay ningún puerto abierto. Ese camino también se prueba en Linux, con `LinuxSocket`.
 - No hay `setpriv` ni `env`: a los procesos que arranca Gaviero los mata Blood si él muere, y las variables van en `Kubectl.env`.
 - El tema y el idioma se le preguntan a `reg`, y las direcciones se abren con `rundll32`.
 - La carpeta del socket y el historial van en `AppData\Local`, y la letra, en `fonts`, al lado del programa.
 
-`tools/windows.ps1` lo compila y lo prueba con el `kubectl` de verdad y el clúster inventado. GitHub lo ejecuta al subir algo a la rama `windows` (`.github/workflows/windows.yml`) y deja el programa, las capturas y lo que ha dicho cada paso en el archivo `gaviero-windows`.
+`tools/windows.ps1` lo compila y lo prueba con el `kubectl` de verdad y el clúster inventado. GitHub lo ejecuta al subir algo a la rama `windows` (`.github/workflows/windows.yml`) y deja el paquete para publicar, su SHA-256, las capturas y lo que ha dicho cada paso en el archivo `gaviero-windows`. El número de la versión está en ese `.yml`.

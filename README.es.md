@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-Una aplicación de escritorio para Linux para ver tu clúster de Kubernetes. Al abrir ves **Latido**: cuántas réplicas ha tenido listas cada carga, con lo roto primero. Al pinchar una carga ves su mapa (Ingress, Services y pods unidos con líneas), su Latido, sus logs y sus versiones. Al pinchar un pod ves por qué falla y sus eventos, y con **Diferencial** lo comparas con uno sano.
+Una aplicación de escritorio para Linux, y en pruebas para Windows, para ver tu clúster de Kubernetes. Al abrir ves **Latido**: cuántas réplicas ha tenido listas cada carga, con lo roto primero. Al pinchar una carga ves su mapa (Ingress, Services y pods unidos con líneas), su Latido, sus logs y sus versiones. Al pinchar un pod ves por qué falla y sus eventos, y con **Diferencial** lo comparas con uno sano.
 
 ![Latido con un clúster inventado](docs/heartbeat.png)
 
@@ -48,9 +48,9 @@ La memoria es PSS, sin la de la gráfica. Gaviero por ahora solo lee, y Headlamp
 
 ## Instalar
 
-Hace falta un PC de 64 bits con AVX2 (Intel de 2013 en adelante o AMD Ryzen), una tarjeta gráfica con Vulkan y `kubectl`.
+Hace falta un PC de 64 bits con AVX2 (Intel de 2013 en adelante o AMD Ryzen), una tarjeta gráfica con Vulkan (en Windows, Direct3D 12) y `kubectl`.
 
-**Ya compilada:** descarga `gaviero-VERSIÓN-linux-x86_64.tar.gz` de [Releases](https://github.com/ojwow/gaviero/releases). Necesita glibc 2.38 o más nueva: Ubuntu 24.04, Debian 13, Fedora 39 o una distribución de actualización continua al día. En la carpeta de la descarga, sin `sudo`:
+**Linux, ya compilada:** descarga `gaviero-VERSIÓN-linux-x86_64.tar.gz` de [Releases](https://github.com/ojwow/gaviero/releases). Necesita glibc 2.38 o más nueva: Ubuntu 24.04, Debian 13, Fedora 39 o una distribución de actualización continua al día. En la carpeta de la descarga, sin `sudo`:
 
 ```sh
 tar xzf gaviero-*-linux-x86_64.tar.gz
@@ -58,11 +58,11 @@ cd gaviero-*-linux-x86_64
 ./install.sh
 ```
 
-**Desde el código:** el mismo `./install.sh`, en esta carpeta. Descarga lo que le hace falta (unos 165 MB) y compila.
+**Linux, desde el código:** el mismo `./install.sh`, en esta carpeta. Descarga lo que le hace falta (unos 165 MB) y compila.
 
 De las dos formas, si falta algún paquete te da la orden exacta para instalarlo, y Gaviero queda en el menú de aplicaciones y en `~/.local/bin/gaviero`. `./install.sh --check` solo comprueba.
 
-Por ahora, solo para Linux. En Windows, Blood todavía es experimental.
+**Windows (experimental):** descarga `gaviero-VERSIÓN-windows-x86_64.zip` de la misma página, descomprímelo y abre `gaviero.exe`. Necesita Windows 10 u 11, AVX2 y `kubectl` en el `PATH`. El programa no está firmado, así que Windows avisa la primera vez. De momento solo se ha probado en las máquinas Windows de GitHub, con un clúster inventado.
 
 ## Probarlo con un clúster inventado
 
