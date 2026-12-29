@@ -63,8 +63,17 @@ function Save-Screen([string]$name) {
     $paint.Dispose(); $picture.Dispose()
 }
 
-# Los kubectl que ha arrancado un proceso.
-function Get-Kubectl([int]$parent) { @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$parent" | Where-Object Name -eq 'kubectl.exe') }
+# Los kubectl que ha arrancado un proceso. Si `kubectl` es un lanzador, también el que arranca él.
+function Get-Kubectl([int]$parent) {
+    foreach ($child in Get-CimInstance Win32_Process -Filter "ParentProcessId=$parent") {
+        if ($child.Name -eq 'kubectl.exe') { $child }
+        Get-Kubectl $child.ProcessId
+    }
+}
+
+function Show-File([string]$name, [int]$lines = 40) {
+    if (Test-Path "$out\$name") { Get-Content "$out\$name" -Tail $lines | ForEach-Object { Write-Host "   | $_" } }
+}
 
 Step 'herramientas' {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -113,7 +122,7 @@ defaults:
 "@ | Set-Content "$work\kuberc"
     $env:KUBECONFIG = "$work\config"
     $env:KUBERC = "$work\kuberc"
-    kubectl get nodes 2>&1 | Out-Host
+    Write-Host "   kubectl: $((Get-Command kubectl).Source); datos: $env:LOCALAPPDATA"
 }
 
 Step 'la conexión privada trae lo mismo que en Linux' {
@@ -132,13 +141,13 @@ Step 'el proxy no abre puertos, tiene el filtro y muere con Gaviero' {
     $p = Start-Kept 'hold' "$work\probe.exe" @('--hold')
     $socket = (Wait-Line "$out\hold-err.txt" '^base (.+)$').Groups[1].Value.Trim()
     $null = Wait-Line "$out\hold-err.txt" '^listo'
-    $children = Get-Kubectl $p.Id
+    $children = @(Get-Kubectl $p.Id)
     $children | Select-Object ProcessId, CommandLine | Format-List | Out-File "$out\kubectl.txt" -Width 4000
-    Expect ($children.Count -eq 1) "hay $($children.Count) kubectl"
-    $proxy = $children[0].ProcessId
-    $open = Get-NetTCPConnection -OwningProcess $proxy -State Listen -ErrorAction Ignore
-    Expect (-not $open) "kubectl abre el puerto $($open.LocalPort)"
-    (Get-Acl (Split-Path $socket)).Access | Select-Object IdentityReference, FileSystemRights | Out-File "$out\permisos.txt"
+    Expect ($children.Count -ge 1) 'no hay ningún kubectl'
+    $proxy = $children.ProcessId
+    $open = Get-NetTCPConnection -OwningProcess (@($p.Id) + $proxy) -State Listen -ErrorAction Ignore
+    Expect (-not $open) "se abre el puerto $($open.LocalPort)"
+    Write-Host "   pueden entrar en la carpeta: $(((Get-Acl (Split-Path $socket)).Access | Where-Object AccessControlType -eq Allow).IdentityReference -join ', ')"
     foreach ($try in @('/api/v1/nodes', '200'), @('/api/v1/secrets', '403'), @('/api/v1/namespaces/tienda/secrets', '403'), @('/api/v1/namespaces/tienda/configmaps', '403')) {
         $code = curl.exe --unix-socket $socket --path-as-is -s -o NUL -w '%{http_code}' "http://localhost$($try[0])"
         Write-Host "   $($try[0]): $code"
@@ -166,16 +175,18 @@ Step 'la ventana se abre con datos' {
     Save-Screen 'buscador'
     $keys.SendKeys('{ENTER}'); Start-Sleep -Seconds 3
     Save-Screen 'mapa'
-    $proxy = Get-Kubectl $app.Id
-    Expect ($proxy.Count -eq 1) "hay $($proxy.Count) kubectl"
+    $proxy = @(Get-Kubectl $app.Id)
+    Expect ($proxy.Count -ge 1) 'no hay ningún kubectl'
     $null = $app.CloseMainWindow()
     Expect ($app.WaitForExit(10000)) 'no se cierra'
     Start-Sleep -Seconds 1
-    Expect (-not (Get-Process -Id $proxy[0].ProcessId -ErrorAction Ignore)) 'kubectl sigue vivo después de cerrar'
-    Get-ChildItem $env:LOCALAPPDATA -Filter 'gaviero*' -Recurse -Depth 1 | Select-Object FullName, Length | Out-File "$out\archivos.txt" -Width 300
+    Expect (-not (Get-Process -Id $proxy.ProcessId -ErrorAction Ignore)) 'kubectl sigue vivo después de cerrar'
+    Get-ChildItem "$env:LOCALAPPDATA\gaviero" -ErrorAction Ignore | ForEach-Object { Write-Host "   guarda $($_.Name): $($_.Length) bytes" }
+    Expect (Get-ChildItem "$env:LOCALAPPDATA\gaviero" -Filter 'latido-????????????????????????????????' -ErrorAction Ignore) 'no guarda el historial'
     Expect (-not (Get-ChildItem $env:LOCALAPPDATA -Filter 'gaviero-*')) 'queda la carpeta del socket'
 }
 
+if ($failed) { foreach ($name in 'probe-err', 'hold-err', 'kubectl', 'gaviero-err', 'peticiones') { Write-Host "-- $name"; Show-File "$name.txt" } }
 foreach ($p in $started) { if (-not $p.HasExited) { $p.Kill($true) } }
 Remove-Item -Recurse -Force $work -ErrorAction Ignore
 if ($failed) { Write-Host "`nHan fallado: $($failed -join '; ')"; exit 1 }

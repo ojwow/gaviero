@@ -162,7 +162,7 @@ fn last_scheme(dir: str) -> Option<bool> needs { std.sys.Fs } {
 /// Si no se puede guardar, la próxima vez abrirá en oscuro.
 fn remember_scheme(dir: str, dark: bool) needs { std.sys.Fs } {
     if dir == "" { return }
-    std.sys.Fs.make_dir_all(std.path.parent(dir) ?? "/") ?? ()
+    std.sys.Fs.make_dir_all(folder_of(dir)) ?? ()
     std.sys.Fs.create_dir_mode(dir, PRIVATE_MODE) ?? ()
     std.sys.Fs.write_atomic("$dir/$SCHEME_FILE", if dark { "oscuro" } else { "claro" }) ?? ()
 }
@@ -185,7 +185,7 @@ fn Faces.system() -> Faces { Faces { text: ui.FACE_REGULAR, strong: ui.FACE_SEMI
 /// Dónde puede estar la letra: con el programa instalado en `X/bin`, en `X/share`; si no, donde la
 /// deja el repositorio. En Windows, al lado del programa.
 fn font_dirs(program: str) -> Vec<str> {
-    if on_windows() { return ["${std.path.parent(program) ?? "."}/fonts", "assets/fonts"] }
+    if on_windows() { return ["${folder_of(program)}/fonts", "assets/fonts"] }
     let dirs: Vec<str> = Vec.new()
     let parts = std.text.split(program, "/")
     if parts.len() > 2 {

@@ -342,7 +342,7 @@ fn rest(out: std.sync.Channel<Reply>) -> bool needs { std.tasks.Tasks } {
 
 /// La carpeta de Gaviero, 0700 si la crea él.
 fn make_state_dir(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all(std.path.parent(dir) ?? "/")?
+    std.sys.Fs.make_dir_all(folder_of(dir))?
     try { std.sys.Fs.create_dir_mode(dir, PRIVATE_MODE)? } catch {
         std.sys.IoError { kind: .Exists, .. } => (),
         _ => ?,

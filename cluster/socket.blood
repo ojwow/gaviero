@@ -22,7 +22,7 @@ fn make_private_dir() -> str
     let places: Vec<str> = if on_windows() { [std.sys.state_dir() ?? ""] } else { [std.sys.Env.var("XDG_RUNTIME_DIR") ?? "", std.sys.temp_dir(), "/tmp"] }
     for place in places {
         let dir = "$place/$name"
-        if !std.path.is_abs(place) || socket_path(dir).len > longest_socket_path() { continue }
+        if !is_full_path(place) || socket_path(dir).len > longest_socket_path() { continue }
         remove_dead_dirs(place)
         let made = try { std.sys.Fs.create_dir_mode(dir, PRIVATE_MODE)?; true } catch { std.sys.IoError { .. } => false }
         if made { return dir }

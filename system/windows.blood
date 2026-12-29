@@ -24,6 +24,15 @@ shareable extern service WindowsSys {
 
 fn on_windows() -> bool { std.os.target() is .Windows }
 
+// Las rutas. `std.path.is_abs` y `std.path.parent` solo entienden las de Linux.
+
+fn is_full_path(path: str) -> bool { std.path.is_abs_in(std.path.host_flavor(), path) }
+
+/// La carpeta en la que está algo, en un sistema con esas rutas. Un punto si no se sabe.
+fn folder_in(flavor: std.path.PathFlavor, path: str) -> str { std.path.parent_in(flavor, path) ?? "." }
+
+fn folder_of(path: str) -> str { folder_in(std.path.host_flavor(), path) }
+
 // El socket.
 
 /// La ruta más larga de un socket Unix. En Windows, los 108 bytes de su dirección menos el cero del final.

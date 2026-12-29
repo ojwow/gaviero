@@ -100,6 +100,14 @@ test "the way of Windows gives up on time and when its task is cancelled" {
     }
 }
 
+test "the paths of Windows" {
+    let local = "C:\\Users\\Ana Ruiz\\AppData\\Local"
+    assert std.path.is_abs_in(.Windows, local) && !std.path.is_abs_in(.Windows, "AppData") && !std.path.is_abs_in(.Windows, "")
+    assert folder_in(.Windows, "C:\\Programas\\Gaviero\\gaviero.exe") == "C:\\Programas\\Gaviero"
+    assert folder_in(.Windows, "$local/gaviero") == local
+    assert folder_in(.Posix, "/home/ana/.local/state/gaviero") == "/home/ana/.local/state"
+}
+
 test "what Windows receives" {
     let address = unix_address("C:/a/proxy.sock")
     assert address.len() == 110 && address[0] == 1 && address[1] == 0 && address[2] == 'C' && address[16] == 'k' && address[17] == 0 && address[109] == 0
