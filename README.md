@@ -1,5 +1,7 @@
 # Gaviero
 
+[![BloodPkg](https://bloodpkg.org/badge/ojwow/gaviero.svg)](https://bloodpkg.org/pkg/ojwow/gaviero/)
+
 [Español](README.es.md)
 
 A Linux desktop app to look at your Kubernetes cluster. It opens on **Heartbeat**: how many replicas each workload has had ready, with the broken ones first. Click a workload to see its map (Ingress, Services and pods joined by lines), its heartbeat, its logs and its versions. Click a pod to see why it fails and its events, and open **Differential** to compare it with a healthy one.
